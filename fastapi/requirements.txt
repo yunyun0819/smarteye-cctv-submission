@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+onnxruntime
+numpy
+Pillow
+sqlalchemy
+pymysql
+httpx
+scikit-learn>=1.4.0
+requests
+ultralytics
+opencv-python-headless
+llama-cpp-python
+google-genai

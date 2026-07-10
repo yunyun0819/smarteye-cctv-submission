@@ -1,0 +1,350 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  [김도희] 이벤트 로그 MyBatis SQL 매퍼
+  - event_log 목록/상세/통계/CSV
+  - event_ai_classification AI 분류 결과 INSERT
+  - event_duplicate_group NMS 중복 그룹 INSERT/UPDATE
+  - event_export_history CSV 다운로드 이력 INSERT
+  대응 인터페이스: EventLogMapper.java
+-->
+
+<mapper namespace="com.study.smarteyecctvintellij.eventlog.mapper.EventLogMapper">
+
+    <sql id="eventLogSelectColumns">
+        el.el_event_id,
+        el.el_camera_id,
+        el.etc_event_type_id,
+        etc.etc_event_type_code AS event_type_code,
+        etc.etc_event_type_name AS event_type_name,
+        el.el_severity AS severity,
+        el.el_status AS status,
+        el.el_event_title AS event_title,
+        el.el_event_message AS event_message,
+        el.el_location_name AS location_name,
+        el.el_source_name AS source_name,
+        el.el_image_url AS image_url,
+        el.el_video_url AS video_url,
+        el.el_detected_at AS detected_at,
+        el.el_created_at AS created_at,
+        el.el_is_duplicate AS is_duplicate,
+        el.el_duplicate_group_id AS duplicate_group_id,
+        el.el_plate_number AS plate_number,
+        el.el_vehicle_type AS vehicle_type,
+        el.el_vehicle_color AS vehicle_color,
+        el.el_is_blacklist AS is_blacklist,
+        el.el_confidence AS confidence
+    </sql>
+
+    <sql id="eventLogFromJoin">
+        FROM event_log el
+        LEFT JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+    </sql>
+
+    <sql id="eventLogFilterWhere">
+        <where>
+            <if test="filter != null and filter.type != null and filter.type != '' and filter.type != 'all'">
+                AND etc.etc_event_type_code = #{filter.type}
+            </if>
+            <if test="filter != null and filter.severity != null and filter.severity != '' and filter.severity != 'all'">
+                <!-- API 코드(normal 등)와 DB 한글(정상 등), 구버전(정보/info/warning) 모두 매칭 -->
+                AND (
+                    el.el_severity = #{filter.severity}
+                    OR el.el_severity = CASE #{filter.severity}
+                        WHEN 'normal' THEN '정상'
+                        WHEN 'caution' THEN '주의'
+                        WHEN 'warning' THEN '경고'
+                        WHEN 'danger' THEN '위험'
+                        WHEN 'info' THEN '정상'
+                        WHEN '정보' THEN '정상'
+                        ELSE #{filter.severity}
+                    END
+                    OR (#{filter.severity} = 'caution' AND el.el_severity = 'warning')
+                )
+            </if>
+            <if test="filter != null and filter.cameraId != null">
+                AND el.el_camera_id = #{filter.cameraId}
+            </if>
+            <if test="filter != null and filter.from != null">
+                AND el.el_detected_at &gt;= #{filter.from}
+            </if>
+            <if test="filter != null and filter.to != null">
+                AND el.el_detected_at &lt; #{filter.to}
+            </if>
+        </where>
+    </sql>
+
+    <resultMap id="eventLogResultMap" type="com.study.smarteyecctvintellij.eventlog.vo.EventLogVO">
+        <id property="eventId" column="el_event_id"/>
+        <result property="cameraId" column="el_camera_id"/>
+        <result property="eventTypeId" column="etc_event_type_id"/>
+        <result property="eventTypeCode" column="event_type_code"/>
+        <result property="eventTypeName" column="event_type_name"/>
+        <result property="severity" column="severity"/>
+        <result property="status" column="status"/>
+        <result property="eventTitle" column="event_title"/>
+        <result property="eventMessage" column="event_message"/>
+        <result property="locationName" column="location_name"/>
+        <result property="sourceName" column="source_name"/>
+        <result property="imageUrl" column="image_url"/>
+        <result property="videoUrl" column="video_url"/>
+        <result property="detectedAt" column="detected_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="isDuplicate" column="is_duplicate"/>
+        <result property="duplicateGroupId" column="duplicate_group_id"/>
+        <result property="plateNumber" column="plate_number"/>
+        <result property="vehicleType" column="vehicle_type"/>
+        <result property="vehicleColor" column="vehicle_color"/>
+        <result property="isBlacklist" column="is_blacklist"/>
+        <result property="confidence" column="confidence"/>
+    </resultMap>
+
+    <select id="selectEventList" resultMap="eventLogResultMap">
+        SELECT <include refid="eventLogSelectColumns"/>
+        <include refid="eventLogFromJoin"/>
+        <include refid="eventLogFilterWhere"/>
+        ORDER BY el.el_detected_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countEvents" resultType="int">
+        SELECT COUNT(*)
+        <include refid="eventLogFromJoin"/>
+        <include refid="eventLogFilterWhere"/>
+    </select>
+
+    <select id="selectEventDetail" resultType="com.study.smarteyecctvintellij.eventlog.vo.EventLogDetailVO">
+        SELECT
+            el.el_event_id AS eventId,
+            el.el_camera_id AS cameraId,
+            etc.etc_event_type_code AS eventTypeCode,
+            etc.etc_event_type_name AS eventTypeName,
+            etc.etc_description AS eventTypeDescription,
+            etc.etc_use_yn AS eventTypeUseYn,
+            etc.etc_created_at AS eventTypeCreatedAt,
+            el.el_severity AS severity,
+            el.el_status AS status,
+            el.el_event_title AS eventTitle,
+            el.el_event_message AS eventMessage,
+            el.el_location_name AS locationName,
+            el.el_source_name AS sourceName,
+            el.el_image_url AS imageUrl,
+            el.el_video_url AS videoUrl,
+            el.el_detected_at AS detectedAt,
+            el.el_created_at AS createdAt,
+            el.el_is_duplicate AS isDuplicate,
+            el.el_plate_number AS plateNumber,
+            el.el_vehicle_type AS vehicleType,
+            el.el_vehicle_color AS vehicleColor,
+            el.el_is_blacklist AS isBlacklist,
+            edg.edg_duplicate_group_id AS duplicateGroupId,
+            edg.edg_main_event_id AS mainEventId,
+            edg.edg_duplicate_count AS duplicateCount,
+            edg.edg_event_type_code AS duplicateGroupEventTypeCode,
+            edg.edg_location_name AS duplicateGroupLocationName,
+            edg.edg_first_detected_at AS duplicateFirstDetectedAt,
+            edg.edg_last_detected_at AS duplicateLastDetectedAt,
+            edg.edg_created_at AS duplicateGroupCreatedAt,
+            eac.eac_ai_model_name AS aiModelName,
+            eac.eac_predicted_type AS predictedType,
+            eac.eac_predicted_severity AS predictedSeverity,
+            eac.eac_confidence_score AS confidenceScore,
+            eac.eac_risk_score AS riskScore,
+            eac.eac_ai_reason AS aiReason,
+            eac.eac_classified_at AS classifiedAt
+        FROM event_log el
+        LEFT JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+        LEFT JOIN event_duplicate_group edg ON el.el_duplicate_group_id = edg.edg_duplicate_group_id
+        LEFT JOIN event_ai_classification eac ON eac.eac_classification_id = (
+            SELECT eac2.eac_classification_id
+            FROM event_ai_classification eac2
+            WHERE eac2.eac_event_id = el.el_event_id
+            ORDER BY eac2.eac_classified_at DESC
+            LIMIT 1
+        )
+        WHERE el.el_event_id = #{eventId}
+    </select>
+
+    <select id="selectEventStats" resultType="com.study.smarteyecctvintellij.eventlog.vo.EventLogStatsVO">
+        <!-- KPI 4단계 집계: 위험 점수 구간별 normal/caution/warning/danger -->
+        SELECT
+            COALESCE(SUM(CASE WHEN el.el_severity IN ('normal', 'info', '정상', '정보') THEN 1 ELSE 0 END), 0) AS normalCount,
+            COALESCE(SUM(CASE WHEN el.el_severity IN ('caution', '주의', 'warning') THEN 1 ELSE 0 END), 0) AS cautionCount,
+            COALESCE(SUM(CASE WHEN el.el_severity IN ('warning', '경고') THEN 1 ELSE 0 END), 0) AS warningCount,
+            COALESCE(SUM(CASE WHEN el.el_severity IN ('danger', '위험') THEN 1 ELSE 0 END), 0) AS dangerCount,
+            COUNT(*) AS totalCount
+        <include refid="eventLogFromJoin"/>
+        <include refid="eventLogFilterWhere"/>
+    </select>
+
+    <select id="selectEventListForExport" resultMap="eventLogResultMap">
+        SELECT <include refid="eventLogSelectColumns"/>
+        <include refid="eventLogFromJoin"/>
+        <include refid="eventLogFilterWhere"/>
+        ORDER BY el.el_detected_at DESC
+    </select>
+
+    <update id="updateEventStatus">
+        UPDATE event_log
+        SET el_status = #{status}
+        WHERE el_event_id = #{eventId}
+    </update>
+
+    <insert id="insertExportHistory" parameterType="com.study.smarteyecctvintellij.eventlog.vo.EventExportHistoryVO"
+            useGeneratedKeys="true" keyProperty="exportId">
+        INSERT INTO event_export_history (u_id, eeh_file_name, eeh_filter_condition, eeh_exported_count, eeh_exported_at)
+        VALUES (#{userId}, #{fileName}, #{filterCondition}, #{exportedCount}, #{exportedAt})
+    </insert>
+
+    <select id="selectExportHistoryByUserId" resultType="com.study.smarteyecctvintellij.eventlog.vo.EventExportHistoryVO">
+        SELECT
+            eeh_export_id AS exportId,
+            u_id AS userId,
+            eeh_file_name AS fileName,
+            eeh_filter_condition AS filterCondition,
+            eeh_exported_count AS exportedCount,
+            eeh_exported_at AS exportedAt
+        FROM event_export_history
+        WHERE u_id = #{userId}
+        ORDER BY eeh_exported_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectEventTypeIdByCode" resultType="long">
+        SELECT etc_event_type_id
+        FROM event_type_code
+        WHERE etc_event_type_code = #{eventTypeCode}
+          AND (etc_use_yn IS NULL OR etc_use_yn = 'Y')
+        LIMIT 1
+    </select>
+
+    <insert id="insertEventLog" parameterType="com.study.smarteyecctvintellij.eventlog.vo.EventLogVO"
+            useGeneratedKeys="true" keyProperty="eventId" keyColumn="el_event_id">
+        INSERT INTO event_log (
+            el_camera_id, etc_event_type_id, el_severity, el_status,
+            el_event_title, el_event_message, el_location_name, el_source_name,
+            el_image_url, el_video_url, el_detected_at,
+            el_is_duplicate, el_plate_number, el_vehicle_type, el_vehicle_color, el_is_blacklist,
+            el_confidence
+        ) VALUES (
+            #{cameraId}, #{eventTypeId}, #{severity}, #{status},
+            #{eventTitle}, #{eventMessage}, #{locationName}, #{sourceName},
+            #{imageUrl}, #{videoUrl}, #{detectedAt},
+            COALESCE(#{isDuplicate}, 'N'), #{plateNumber}, #{vehicleType}, #{vehicleColor}, #{isBlacklist},
+            #{confidence}
+        )
+    </insert>
+
+    <select id="selectEventById" resultMap="eventLogResultMap">
+        SELECT <include refid="eventLogSelectColumns"/>
+        <include refid="eventLogFromJoin"/>
+        WHERE el.el_event_id = #{eventId}
+    </select>
+
+    <update id="updateEventSeverity">
+        UPDATE event_log
+        SET el_severity = #{severity}
+        WHERE el_event_id = #{eventId}
+    </update>
+
+    <insert id="insertAiClassification" parameterType="com.study.smarteyecctvintellij.eventlog.vo.EventAiClassificationVO"
+            useGeneratedKeys="true" keyProperty="classificationId" keyColumn="eac_classification_id">
+        INSERT INTO event_ai_classification (
+            eac_event_id, eac_ai_model_name, eac_predicted_type, eac_predicted_severity,
+            eac_confidence_score, eac_risk_score, eac_ai_reason, eac_classified_at
+        ) VALUES (
+            #{eventId}, #{aiModelName}, #{predictedType}, #{predictedSeverity},
+            #{confidenceScore}, #{riskScore}, #{aiReason}, #{classifiedAt}
+        )
+    </insert>
+
+    <insert id="insertDuplicateGroup" parameterType="com.study.smarteyecctvintellij.eventlog.vo.EventDuplicateGroupVO"
+            useGeneratedKeys="true" keyProperty="duplicateGroupId" keyColumn="edg_duplicate_group_id">
+        INSERT INTO event_duplicate_group (
+            edg_main_event_id, edg_duplicate_count, edg_event_type_code, edg_location_name,
+            edg_first_detected_at, edg_last_detected_at, edg_created_at
+        ) VALUES (
+            #{mainEventId}, #{duplicateCount}, #{eventTypeCode}, #{locationName},
+            #{firstDetectedAt}, #{lastDetectedAt}, #{createdAt}
+        )
+    </insert>
+
+    <update id="incrementDuplicateGroupCount">
+        UPDATE event_duplicate_group
+        SET edg_duplicate_count = edg_duplicate_count + 1,
+            edg_last_detected_at = #{lastDetectedAt}
+        WHERE edg_duplicate_group_id = #{duplicateGroupId}
+    </update>
+
+    <update id="updateEventDuplicate">
+        UPDATE event_log
+        SET el_is_duplicate = #{isDuplicate},
+            el_duplicate_group_id = #{duplicateGroupId}
+        WHERE el_event_id = #{eventId}
+    </update>
+
+    <select id="selectRecentEventsForNms" resultMap="eventLogResultMap">
+        SELECT <include refid="eventLogSelectColumns"/>
+        <include refid="eventLogFromJoin"/>
+        WHERE el.el_camera_id = #{cameraId}
+          AND etc.etc_event_type_code = #{eventTypeCode}
+          AND el.el_detected_at BETWEEN #{from} AND #{to}
+        ORDER BY el.el_detected_at ASC
+    </select>
+
+    <select id="countEventsInLastHour" resultType="int">
+        SELECT COUNT(*)
+        <include refid="eventLogFromJoin"/>
+        WHERE el.el_camera_id = #{cameraId}
+          AND etc.etc_event_type_code = #{eventTypeCode}
+          AND el.el_detected_at >= #{since}
+    </select>
+
+    <select id="selectUnclassifiedEventIds" resultType="long">
+        SELECT el.el_event_id
+        FROM event_log el
+        LEFT JOIN event_ai_classification eac ON eac.eac_event_id = el.el_event_id
+        WHERE eac.eac_classification_id IS NULL
+        ORDER BY el.el_detected_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectEventIdsWithoutDuplicateGroup" resultType="long">
+        SELECT el.el_event_id
+        FROM event_log el
+        WHERE el.el_duplicate_group_id IS NULL
+          AND el.el_detected_at >= #{since}
+        ORDER BY el.el_detected_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="migrateEventLogSeverity">
+        UPDATE event_log
+        SET el_severity = CASE el_severity
+            WHEN 'info' THEN '정상'
+            WHEN '정보' THEN '정상'
+            WHEN 'normal' THEN '정상'
+            WHEN 'caution' THEN '주의'
+            WHEN 'warning' THEN '주의'
+            WHEN 'danger' THEN '위험'
+            ELSE el_severity
+        END
+        WHERE el_severity IN ('info', '정보', 'normal', 'caution', 'warning', 'danger')
+    </update>
+
+    <update id="migrateAiClassificationSeverity">
+        UPDATE event_ai_classification
+        SET eac_predicted_severity = CASE eac_predicted_severity
+            WHEN 'info' THEN '정상'
+            WHEN '정보' THEN '정상'
+            WHEN 'normal' THEN '정상'
+            WHEN 'caution' THEN '주의'
+            WHEN 'warning' THEN '주의'
+            WHEN 'danger' THEN '위험'
+            ELSE eac_predicted_severity
+        END
+        WHERE eac_predicted_severity IN ('info', '정보', 'normal', 'caution', 'warning', 'danger')
+    </update>
+
+</mapper>

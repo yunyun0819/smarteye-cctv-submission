@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.camera.face.mapper.FaceMapper">
+
+    <!-- camera_registered_face: 안면 인식 등록 인물 (임베딩은 FastAPI 워커가 채움) -->
+
+    <resultMap id="registeredFaceResultMap" type="RegisteredFaceVO">
+        <id     property="crfId"      column="crf_id"/>
+        <result property="uId"        column="u_id"/>
+        <result property="personName" column="crf_person_name"/>
+        <result property="image"      column="crf_image"/>
+        <result property="embedding"  column="crf_embedding"/>
+        <result property="status"     column="crf_status"/>
+        <result property="error"      column="crf_error"/>
+        <result property="addedAt"    column="crf_added_at"/>
+    </resultMap>
+
+    <select id="selectFacesByUserId" parameterType="string" resultMap="registeredFaceResultMap">
+        SELECT crf_id, u_id, crf_person_name, crf_image, crf_status, crf_error, crf_added_at
+        FROM camera_registered_face
+        WHERE u_id = #{userId}
+        ORDER BY crf_added_at DESC
+    </select>
+
+    <select id="selectFaceByUserIdAndName" resultMap="registeredFaceResultMap">
+        SELECT crf_id, u_id, crf_person_name, crf_status, crf_error, crf_added_at
+        FROM camera_registered_face
+        WHERE u_id = #{userId} AND crf_person_name = #{personName}
+    </select>
+
+    <insert id="insertFace" parameterType="RegisteredFaceVO"
+            useGeneratedKeys="true" keyProperty="crfId">
+        INSERT INTO camera_registered_face
+            (u_id, crf_person_name, crf_image, crf_status, crf_added_at)
+        VALUES
+            (#{uId}, #{personName}, #{image}, #{status}, #{addedAt})
+    </insert>
+
+    <delete id="deleteFaceByIdAndUserId">
+        DELETE FROM camera_registered_face WHERE crf_id = #{id} AND u_id = #{userId}
+    </delete>
+
+</mapper>

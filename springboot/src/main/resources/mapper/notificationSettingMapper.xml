@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.notification.mapper.NotificationSettingMapper">
+
+    <resultMap id="settingResultMap" type="com.study.smarteyecctvintellij.notification.vo.NotificationSettingVO">
+        <id property="settingId" column="ns_setting_id"/>
+        <result property="userId" column="u_id"/>
+        <result property="notificationType" column="ns_notification_type"/>
+        <result property="enabled" column="ns_is_enabled"/>
+        <result property="createdAt" column="ns_created_at"/>
+    </resultMap>
+
+    <!-- 유저의 전체 알림 설정 조회 -->
+    <select id="selectSettingsByUserId" parameterType="long" resultMap="settingResultMap">
+        SELECT ns_setting_id, u_id, ns_notification_type, ns_is_enabled, ns_created_at
+        FROM notification_settings
+        WHERE u_id = #{userId}
+        ORDER BY ns_notification_type
+    </select>
+
+    <!-- 특정 타입 설정 조회 -->
+    <select id="selectSettingByUserIdAndType" parameterType="com.study.smarteyecctvintellij.notification.vo.NotificationSettingVO"
+            resultMap="settingResultMap">
+        SELECT ns_setting_id, u_id, ns_notification_type, ns_is_enabled, ns_created_at
+        FROM notification_settings
+        WHERE u_id = #{userId}
+          AND ns_notification_type = #{notificationType}
+    </select>
+
+    <!-- 알림 설정 최초 등록 -->
+    <insert id="insertSetting" parameterType="com.study.smarteyecctvintellij.notification.vo.NotificationSettingVO">
+        INSERT INTO notification_settings (u_id, ns_notification_type, ns_is_enabled)
+        VALUES (#{userId}, #{notificationType}, #{enabled})
+    </insert>
+
+    <!-- 알림 설정 토글 (ns_is_enabled 반전) -->
+    <update id="updateToggle" parameterType="com.study.smarteyecctvintellij.notification.vo.NotificationSettingVO">
+        UPDATE notification_settings
+        SET ns_is_enabled = !ns_is_enabled
+        WHERE u_id = #{userId}
+          AND ns_notification_type = #{notificationType}
+    </update>
+
+    <!-- 알림 설정을 명시된 값으로 설정 -->
+    <update id="updateEnabled" parameterType="com.study.smarteyecctvintellij.notification.vo.NotificationSettingVO">
+        UPDATE notification_settings
+        SET ns_is_enabled = #{enabled}
+        WHERE u_id = #{userId}
+          AND ns_notification_type = #{notificationType}
+    </update>
+
+    <!-- 카메라 소유자 중 해당 알림 타입이 꺼져있지 않은 userId 목록 (카메라당 소유자 1명이라 0~1건)
+         낙상·발작 등 감지 알림은 설정 ON인 전체 사용자가 아니라 해당 카메라 소유자에게만 발송
+         (설정 row가 없는 사용자는 알림 설정 화면의 기본값(ON)과 동일하게 대상에 포함 —
+          아래 selectEnabledAdminUserIdsByType과 같은 규칙. 탈퇴 사용자는 제외) -->
+    <select id="selectEnabledCameraOwnerIds" resultType="long">
+        SELECT u.u_id
+        FROM camera c
+        JOIN users u ON u.u_id = c.u_id
+        LEFT JOIN notification_settings ns
+               ON ns.u_id = u.u_id AND ns.ns_notification_type = #{notificationType}
+        WHERE c.c_id = #{cameraId}
+          AND (ns.ns_is_enabled IS NULL OR ns.ns_is_enabled = TRUE)
+          AND (u.u_status IS NULL OR u.u_status != 'WITHDRAWN')
+    </select>
+
+    <!-- 타입 키에 값을 인코딩한 설정(예: AI_CONF_THRESHOLD_80)의 현재 타입 키 조회
+         (교체 실패 등으로 행이 여러 개 남았을 때를 대비해 가장 최근 행 하나만) -->
+    <select id="selectTypeByPrefix" resultType="string">
+        SELECT ns_notification_type
+        FROM notification_settings
+        WHERE u_id = #{userId}
+          AND ns_notification_type LIKE CONCAT(#{prefix}, '%')
+          AND ns_is_enabled = TRUE
+        ORDER BY ns_setting_id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 타입 키 접두어에 해당하는 설정 행 일괄 삭제 (값 교체 시 기존 행 제거) -->
+    <delete id="deleteByTypePrefix">
+        DELETE FROM notification_settings
+        WHERE u_id = #{userId}
+          AND ns_notification_type LIKE CONCAT(#{prefix}, '%')
+    </delete>
+
+    <!-- 관리자 계정 중 해당 알림 타입이 꺼져있지 않은 userId 목록
+         (설정 row가 없는 관리자는 NotificationSettingService의 기본값(ON)과 동일하게 대상에 포함) -->
+    <select id="selectEnabledAdminUserIdsByType" parameterType="string" resultType="long">
+        SELECT u.u_id
+        FROM users u
+        LEFT JOIN notification_settings ns
+               ON ns.u_id = u.u_id AND ns.ns_notification_type = #{notificationType}
+        WHERE u.u_is_admin = TRUE
+          AND (ns.ns_is_enabled IS NULL OR ns.ns_is_enabled = TRUE)
+    </select>
+
+</mapper>

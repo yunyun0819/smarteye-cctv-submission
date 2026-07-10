@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.notification.mapper.EmergencyCaseMapper">
+
+    <resultMap id="emergencyCaseResultMap" type="com.study.smarteyecctvintellij.notification.vo.EmergencyCaseVO">
+        <id     property="caseId"         column="ec_case_id"/>
+        <result property="userId"         column="u_id"/>
+        <result property="notificationId" column="n_notification_id"/>
+        <result property="eventType"      column="ec_event_type"/>
+        <result property="cameraId"       column="ec_camera_id"/>
+        <result property="status"         column="ec_status"/>
+        <result property="createdAt"      column="ec_created_at"/>
+        <result property="resolvedAt"     column="ec_resolved_at"/>
+        <result property="cameraName"     column="camera_name"/>
+        <result property="locationName"   column="location_name"/>
+    </resultMap>
+
+    <!-- 사건 조회 공용 SELECT 절 (표시용 카메라명·위치 JOIN 포함) -->
+    <sql id="selectCaseColumns">
+        SELECT ec.ec_case_id, ec.u_id, ec.n_notification_id, ec.ec_event_type, ec.ec_camera_id,
+               ec.ec_status, ec.ec_created_at, ec.ec_resolved_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM emergency_cases ec
+        LEFT JOIN camera c ON ec.ec_camera_id = c.c_id
+    </sql>
+
+    <!-- 응급 사건 저장 -->
+    <insert id="insertEmergencyCase"
+            parameterType="com.study.smarteyecctvintellij.notification.vo.EmergencyCaseVO"
+            useGeneratedKeys="true" keyProperty="caseId">
+        INSERT INTO emergency_cases (u_id, n_notification_id, ec_event_type, ec_camera_id, ec_status, ec_created_at)
+        VALUES (#{userId}, #{notificationId}, #{eventType}, #{cameraId}, 'ACTIVE', NOW())
+    </insert>
+
+    <!-- 사건 단건 조회 -->
+    <select id="selectByCaseId" parameterType="long" resultMap="emergencyCaseResultMap">
+        <include refid="selectCaseColumns"/>
+        WHERE ec.ec_case_id = #{caseId}
+    </select>
+
+    <!-- 사용자의 전체 사건 목록 (최신순) -->
+    <select id="selectByUserId" parameterType="long" resultMap="emergencyCaseResultMap">
+        <include refid="selectCaseColumns"/>
+        WHERE ec.u_id = #{userId}
+        ORDER BY ec.ec_created_at DESC
+    </select>
+
+    <!-- 사용자의 가장 최근 진행 중(ACTIVE) 사건 - 최근 N분 내 생성분만 (동일 사건 이어붙이기 판단용)
+         ec_created_at이 NOW()로 기록되므로 비교도 DB 클록 기준 (JVM-DB 타임존 불일치 대비) -->
+    <select id="selectLatestActiveByUserWithin" resultMap="emergencyCaseResultMap">
+        <include refid="selectCaseColumns"/>
+        WHERE ec.u_id = #{userId}
+          AND ec.ec_status = 'ACTIVE'
+          AND ec.ec_created_at &gt;= DATE_SUB(NOW(), INTERVAL #{windowMinutes} MINUTE)
+        ORDER BY ec.ec_created_at DESC
+        LIMIT 1
+    </select>
+
+    <!-- 사용자의 가장 최근 진행 중(ACTIVE) 사건 (알림 상세 모달 fallback 조회용) -->
+    <select id="selectLatestActiveByUserId" parameterType="long" resultMap="emergencyCaseResultMap">
+        <include refid="selectCaseColumns"/>
+        WHERE ec.u_id = #{userId}
+          AND ec.ec_status = 'ACTIVE'
+        ORDER BY ec.ec_created_at DESC
+        LIMIT 1
+    </select>
+
+    <!-- 알림 ID로 연결된 사건 조회 (사건 최초 알림에만 연결이 있음) -->
+    <select id="selectByNotificationId" parameterType="long" resultMap="emergencyCaseResultMap">
+        <include refid="selectCaseColumns"/>
+        WHERE ec.n_notification_id = #{notificationId}
+        ORDER BY ec.ec_case_id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 사건 상태를 RESOLVED로 변경 (본인 소유 사건만) -->
+    <update id="updateStatusResolved">
+        UPDATE emergency_cases
+        SET ec_status      = 'RESOLVED',
+            ec_resolved_at = NOW()
+        WHERE ec_case_id = #{caseId}
+          AND u_id = #{userId}
+          AND ec_status = 'ACTIVE'
+    </update>
+
+</mapper>

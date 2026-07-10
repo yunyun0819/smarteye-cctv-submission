@@ -1,0 +1,19 @@
+# Local build artifacts (in case anyone builds inside this public repo)
+node_modules/
+dist/
+build/
+.gradle/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+
+# Secrets — never commit real env files
+.env
+.env.local
+!.env.example
+
+# Sync script leftovers
+*.zip

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.notification.mapper.QnaMapper">
+
+    <resultMap id="qnaResultMap" type="com.study.smarteyecctvintellij.notification.vo.QnaInquiryVO">
+        <id property="qaId" column="qa_id"/>
+        <result property="userEmail" column="u_email"/>
+        <result property="title" column="qa_title"/>
+        <result property="category" column="qa_category"/>
+        <result property="inquiry" column="qa_inquiry"/>
+        <result property="questionRegisteredAt" column="qa_qreg"/>
+        <result property="result" column="qa_result"/>
+        <result property="answer" column="qa_answer"/>
+        <result property="answerRegisteredAt" column="qa_areg"/>
+    </resultMap>
+
+    <!-- 1:1 문의 등록 -->
+    <insert id="insertInquiry" parameterType="com.study.smarteyecctvintellij.notification.vo.QnaInquiryVO"
+            useGeneratedKeys="true" keyProperty="qaId">
+        INSERT INTO qna (u_email, qa_title, qa_category, qa_inquiry)
+        VALUES (#{userEmail}, #{title}, #{category}, #{inquiry})
+    </insert>
+
+    <!-- 내 문의 목록 (최신순) -->
+    <select id="selectByUserEmail" parameterType="String" resultMap="qnaResultMap">
+        SELECT qa_id, u_email, qa_title, qa_category, qa_inquiry, qa_qreg, qa_result, qa_answer, qa_areg
+        FROM qna
+        WHERE u_email = #{userEmail}
+        ORDER BY qa_qreg DESC
+    </select>
+
+    <!-- 문의 단건 조회 -->
+    <select id="selectById" parameterType="int" resultMap="qnaResultMap">
+        SELECT qa_id, u_email, qa_title, qa_category, qa_inquiry, qa_qreg, qa_result, qa_answer, qa_areg
+        FROM qna
+        WHERE qa_id = #{qaId}
+    </select>
+
+    <!-- 계정 이메일 변경 시 기존 문의 소유 이메일 마이그레이션
+         (문의가 u_email 기준으로 연결되어 있어 이메일을 바꾸면 "내 문의"에서 사라지는 것 방지) -->
+    <update id="updateUserEmail">
+        UPDATE qna
+        SET u_email = #{newEmail}
+        WHERE u_email = #{oldEmail}
+    </update>
+
+</mapper>

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+.idea/
+.vscode/
+CLAUDE.md
+# 대형 GGUF 모델(수백MB)은 GitHub에 커밋하지 않는다 — Dockerfile이 빌드 시 Hugging Face에서 내려받는다.
+models/*.gguf

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.camera.mapper.CameraMapper">
+
+    <!-- ── camera ──────────────────────────────────────────────── -->
+
+    <resultMap id="cameraResultMap" type="CameraVO">
+        <id     property="cId"            column="c_id"/>
+        <result property="uId"            column="u_id"/>
+        <result property="uAccountType"   column="u_account_type"/>
+        <result property="rtsp"           column="rtsp"/>
+        <result property="cName"          column="c_name"/>
+        <result property="cLocation"      column="c_location"/>
+        <result property="cSecurityLevel" column="c_security_level"/>
+        <result property="cStatus"        column="c_status"/>
+        <result property="cRegisteredAt"  column="c_registered_at"/>
+        <result property="cDeletedAt"     column="c_deleted_at"/>
+    </resultMap>
+
+    <insert id="insertCamera"
+            parameterType="CameraVO"
+            useGeneratedKeys="true" keyProperty="cId">
+        INSERT INTO camera (u_id, u_account_type, rtsp, c_name, c_location, c_security_level, c_status)
+        VALUES (#{uId}, #{uAccountType}, #{rtsp}, #{cName}, #{cLocation}, #{cSecurityLevel}, #{cStatus})
+    </insert>
+
+    <select id="selectCamerasByUserId" parameterType="string" resultMap="cameraResultMap">
+        SELECT c_id, u_id, u_account_type, rtsp, c_name, c_location,
+               c_security_level, c_status, c_registered_at, c_deleted_at
+        FROM camera
+        WHERE u_id = #{userId} AND c_deleted_at IS NULL
+        ORDER BY c_registered_at DESC
+    </select>
+
+    <select id="countCamerasByUserId" parameterType="string" resultType="int">
+        SELECT COUNT(*) FROM camera WHERE u_id = #{userId} AND c_deleted_at IS NULL
+    </select>
+
+    <!-- ── camera_ai ───────────────────────────────────────────── -->
+
+    <resultMap id="cameraAiResultMap" type="CameraAiVO">
+        <id     property="caId"          column="ca_id"/>
+        <result property="cId"           column="c_id"/>
+        <result property="caType"        column="ca_type"/>
+        <result property="caNumber"      column="ca_number"/>
+        <result property="isActive"      column="is_active"/>
+        <result property="caSensitivity" column="ca_sensitivity"/>
+        <result property="caConfig"      column="ca_config"/>
+    </resultMap>
+
+    <insert id="insertCameraAi"
+            parameterType="CameraAiVO">
+        INSERT INTO camera_ai (c_id, ca_type, ca_number, is_active, ca_sensitivity, ca_config)
+        VALUES (#{cId}, #{caType}, #{caNumber}, #{isActive}, #{caSensitivity}, #{caConfig})
+    </insert>
+
+    <select id="selectCameraAiByCameraId" parameterType="long" resultMap="cameraAiResultMap">
+        SELECT ca_id, c_id, ca_type, ca_number, is_active, ca_sensitivity, ca_config
+        FROM camera_ai
+        WHERE c_id = #{cameraId}
+        ORDER BY ca_type, ca_number
+    </select>
+
+    <update id="updateCameraAiConfig">
+        UPDATE camera_ai SET ca_config = #{caConfig}
+        WHERE c_id = #{cId} AND ca_type = #{caType} AND ca_number = #{caNumber}
+    </update>
+
+    <!-- ── camera_configs ──────────────────────────────────────── -->
+
+    <insert id="insertCameraConfig"
+            parameterType="CameraConfigVO">
+        INSERT INTO camera_configs (c_id, cc_order, cc_size, cc_storage_time)
+        VALUES (#{cId}, #{ccOrder}, #{ccSize}, #{ccStorageTime})
+    </insert>
+
+    <select id="selectStorageTimeByCameraId" parameterType="long" resultType="java.lang.Integer">
+        SELECT cc_storage_time FROM camera_configs WHERE c_id = #{cameraId} LIMIT 1
+    </select>
+
+    <select id="selectAllOnlineCameras" resultMap="cameraResultMap">
+        SELECT c_id, u_id, u_account_type, rtsp, c_name, c_location,
+               c_security_level, c_status, c_registered_at, c_deleted_at
+        FROM camera WHERE c_status = 'ONLINE' AND c_deleted_at IS NULL
+    </select>
+
+    <select id="selectCameraById" parameterType="long" resultMap="cameraResultMap">
+        SELECT c_id, u_id, u_account_type, rtsp, c_name, c_location,
+               c_security_level, c_status, c_registered_at, c_deleted_at
+        FROM camera WHERE c_id = #{cId}
+    </select>
+
+    <!-- ── 수정 ──────────────────────────────────────────────────── -->
+
+    <update id="updateCamera" parameterType="CameraVO">
+        UPDATE camera
+        SET rtsp             = #{rtsp},
+            c_name           = #{cName},
+            c_location       = #{cLocation},
+            c_security_level = #{cSecurityLevel}
+        WHERE c_id = #{cId}
+    </update>
+
+    <update id="updateCameraStatus">
+        UPDATE camera SET c_status = #{status} WHERE c_id = #{cId}
+    </update>
+
+    <update id="softDeleteCamera" parameterType="long">
+        UPDATE camera SET c_deleted_at = NOW() WHERE c_id = #{cId}
+    </update>
+
+    <delete id="deleteCameraAiByCameraId" parameterType="long">
+        DELETE FROM camera_ai WHERE c_id = #{cId}
+    </delete>
+
+    <update id="updateCameraConfig">
+        UPDATE camera_configs SET cc_storage_time = #{storageTime} WHERE c_id = #{cId}
+    </update>
+
+</mapper>

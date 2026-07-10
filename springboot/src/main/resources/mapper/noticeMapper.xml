@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.notification.mapper.NoticeMapper">
+
+    <resultMap id="noticeResultMap" type="com.study.smarteyecctvintellij.notification.vo.NoticeBoardVO">
+        <id property="noId" column="no_id"/>
+        <result property="type" column="no_type"/>
+        <result property="title" column="no_title"/>
+        <result property="content" column="no_context"/>
+        <result property="top" column="no_top"/>
+        <result property="registeredAt" column="no_reg"/>
+        <result property="publishedAt" column="no_upreg"/>
+        <result property="editedAt" column="no_editreg"/>
+    </resultMap>
+
+    <!-- 공지 목록 - admin 패키지(/admin/notice)에서 작성한 것 중 no_type='공지'이고 게시(no_upload=1)된 것만, 전체 사용자 공개 -->
+    <select id="selectNotices" resultMap="noticeResultMap">
+        SELECT no_id, no_type, no_title, no_context, no_top, no_reg, no_upreg, no_editreg
+        FROM notice
+        WHERE no_type = '공지' AND no_upload = 1
+        ORDER BY no_top DESC, no_upreg DESC
+    </select>
+
+    <!-- 메세지 목록 - no_type='메세지'이고 게시된 것 중 대상이 전체이거나, 나에게(u_email) 또는 내 소속 회사에 지정된 것 -->
+    <select id="selectMessagesForUser" resultMap="noticeResultMap">
+        SELECT n.no_id, n.no_type, n.no_title, n.no_context, n.no_top, n.no_reg, n.no_upreg, n.no_editreg
+        FROM notice n
+        WHERE n.no_type = '메세지' AND n.no_upload = 1
+          AND (
+                n.no_target = '전체'
+                OR n.u_email = #{userEmail}
+                OR (n.no_target = '기업' AND n.u_email = (
+                        SELECT c.cmp_email FROM users u
+                        JOIN company c ON u.cmp_id = c.cmp_id
+                        WHERE u.u_id = #{userId}
+                    ))
+              )
+        ORDER BY n.no_upreg DESC
+    </select>
+
+    <!-- 계정 이메일 변경 시 나에게 개인 지정된 메세지의 수신 이메일 마이그레이션
+         (메세지 대상이 u_email 기준이라 이메일을 바꾸면 받은 메세지가 사라지는 것 방지.
+          '기업' 대상은 회사 이메일이므로 제외) -->
+    <update id="updateRecipientEmail">
+        UPDATE notice
+        SET u_email = #{newEmail}
+        WHERE u_email = #{oldEmail}
+          AND no_type = '메세지'
+          AND (no_target IS NULL OR no_target != '기업')
+    </update>
+
+</mapper>

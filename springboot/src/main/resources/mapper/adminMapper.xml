@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.admin.mapper.AdminMapper">
+
+    <!-- ── 사용자 관리 ─────────────────────────────────────────── -->
+
+    <select id="getUserList" resultType="UsersVO">
+        SELECT *
+        FROM users
+        WHERE u_is_admin = 0
+        ORDER BY u_created_at DESC
+    </select>
+
+    <select id="getUserDetail" parameterType="string"
+            resultType="UsersVO">
+        SELECT *
+        FROM users
+        WHERE u_email = #{u_email}
+    </select>
+
+    <select id="getCompanyName" parameterType="long" resultType="string">
+        SELECT cmp_name
+        FROM company
+        WHERE cmp_id = #{cmp_id}
+    </select>
+
+    <!-- 감사 로그 작성자(수행자) 조회용 : 토큰의 u_id로 닉네임/역할 조회 -->
+    <select id="getUserById" parameterType="long" resultType="UsersVO">
+        SELECT u_nickname, u_role, u_email
+        FROM users
+        WHERE u_id = #{u_id}
+    </select>
+
+    <insert id="addUser" parameterType="UsersVO">
+        INSERT INTO users (u_account_type, u_email, u_password, u_nickname, cmp_id,
+                           u_employee_id, u_provider, u_role, u_plan, u_company)
+        VALUES (#{u_account_type}, #{u_email}, #{u_password}, #{u_nickname}, #{cmp_id},
+                #{u_employee_id}, #{u_provider}, #{u_role}, #{u_plan}, #{u_company})
+    </insert>
+
+    <update id="updateUserRole">
+        UPDATE users
+        SET u_role = #{vo.u_role}, u_updated_at = #{now}
+        WHERE u_email = #{vo.u_email}
+    </update>
+
+    <update id="updateUserPlan">
+        UPDATE users
+        SET u_plan = #{u_plan}, u_updated_at = #{now}
+        WHERE u_email = #{u_email}
+    </update>
+
+    <!-- u_status는 원래(수정 전) u_locked_until 기준으로 먼저 계산 : 없거나 지난 시간이면 잠금 해제 상태였다는 뜻이므로 이번에 잠금(SUSPENDED) 처리, 아직 유효하면 잠금 해제(ACTIVE) 처리 -->
+    <!-- now/lockUntil: DB 서버가 원격지(다른 시간대)에 있어 서버를 건드릴 수 없으므로 NOW() 대신 애플리케이션(KST)에서 계산한 시각을 그대로 넘김 -->
+    <update id="toggleUserLock">
+        UPDATE users
+        SET u_status = CASE
+                WHEN u_locked_until IS NULL OR u_locked_until &lt; #{now}
+                    THEN 'SUSPENDED'
+                ELSE 'ACTIVE'
+            END,
+            u_locked_until = CASE
+                WHEN u_locked_until IS NULL OR u_locked_until &lt; #{now}
+                    THEN #{lockUntil}
+                ELSE NULL
+            END,
+            u_updated_at = #{now}
+        WHERE u_email = #{u_email}
+    </update>
+
+    <update id="deleteUser">
+        UPDATE users
+        SET u_deleted_at = #{now}, u_status = 'WITHDRAWN', u_updated_at = #{now}
+        WHERE u_email = #{u_email}
+    </update>
+
+    <!-- ── 회사 관리 ─────────────────────────────────────────── -->
+
+    <!-- 회사 목록 조회 : company 테이블의 회사 이름 + 회사 정보(사업자번호/이메일/상태/플랜/생성일) 조회, 비밀번호는 목록에 노출하지 않음 -->
+    <select id="getCompanyList" resultType="CompanyVO">
+        SELECT cmp_id, cmp_name, cmp_business_number, cmp_email, cmp_status, cmp_plan, cmp_created_at
+        FROM company
+        ORDER BY cmp_name
+    </select>
+
+    <!-- 감사 로그의 회사 대상 이름/이메일(cmp_email) 조회 + 잠금 토글 시 현재 상태(cmp_status) 확인용 -->
+    <select id="getCompanyBasicInfo" parameterType="long" resultType="CompanyVO">
+        SELECT cmp_name, cmp_email, cmp_status
+        FROM company
+        WHERE cmp_id = #{cmp_id}
+    </select>
+
+    <select id="getCompanyUsers" parameterType="long"
+            resultType="UsersVO">
+        SELECT *
+        FROM users
+        WHERE cmp_id = #{cmp_id}
+        ORDER BY u_created_at
+    </select>
+
+    <!-- 회사 이름 + 회사 정보(사업자번호/이메일/비밀번호/플랜)를 company 테이블에 등록, cmp_id는 생성 키로 VO에 채워짐 -->
+    <!-- cmp_status는 가입 승인 상태(PENDING/ACTIVE) : 신규 회사는 항상 PENDING으로 시작, approveCompany에서 ACTIVE로 전환 -->
+    <insert id="addCompany"
+            useGeneratedKeys="true" keyProperty="vo.cmp_id">
+        INSERT INTO company (cmp_name, cmp_business_number, cmp_email, cmp_password, cmp_status, cmp_plan, cmp_created_at)
+        VALUES (#{vo.cmp_name}, #{vo.cmp_business_number}, #{vo.cmp_email}, #{vo.cmp_password}, 'PENDING', #{vo.cmp_plan}, #{now})
+    </insert>
+
+    <!-- 임시 사원 이메일 중복 확인용 -->
+    <select id="countUserByEmail" parameterType="string" resultType="int">
+        SELECT COUNT(*)
+        FROM users
+        WHERE u_email = #{u_email}
+    </select>
+
+    <!-- 회사 등록 폼 이메일/사업자등록번호 중복 확인용 -->
+    <select id="countCompanyByEmail" parameterType="string" resultType="int">
+        SELECT COUNT(*)
+        FROM company
+        WHERE cmp_email = #{cmp_email}
+    </select>
+
+    <select id="countCompanyByBusinessNumber" parameterType="string" resultType="int">
+        SELECT COUNT(*)
+        FROM company
+        WHERE cmp_business_number = #{cmp_business_number}
+    </select>
+
+    <!-- 회사 생성 직후 자동 생성되는 임시 사원 계정 (비밀번호 없음, 회사 플랜 상속) -->
+    <insert id="addCompanyEmployee" parameterType="UsersVO"
+            useGeneratedKeys="true" keyProperty="u_id">
+        INSERT INTO users (u_account_type, u_email, u_password, u_nickname, cmp_id,
+                           u_employee_id, u_role, u_plan, u_company)
+        VALUES (#{u_account_type}, #{u_email}, #{u_password}, #{u_nickname}, #{cmp_id},
+                #{u_employee_id}, #{u_role}, #{u_plan}, #{u_company})
+    </insert>
+
+    <!-- 회사 가입 승인 : cmp_status를 PENDING → ACTIVE로 전환 -->
+    <update id="approveCompany" parameterType="long">
+        UPDATE company
+        SET cmp_status = 'ACTIVE'
+        WHERE cmp_id = #{cmp_id}
+    </update>
+
+    <!-- u_account_type: PERSONAL(개인) / CORPORATE(법인) 중 하나 -->
+    <!-- 잠금 여부를 먼저 하나로 정해서(company.cmp_status 기준) 회사 계정 + 사원 전체가 동일한 상태로 한 번에 반영되게 처리 -->
+    <update id="applyCompanyLock">
+        UPDATE users
+        SET u_status = CASE WHEN #{lock} THEN 'SUSPENDED' ELSE 'ACTIVE' END,
+            u_locked_until = CASE WHEN #{lock} THEN #{lockUntil} ELSE NULL END,
+            u_updated_at = #{now}
+        WHERE cmp_id = #{cmp_id} AND u_account_type = 'CORPORATE'
+    </update>
+
+    <!-- 회사 자체의 잠금 상태(cmp_status) 반영 : ACTIVE ↔ SUSPENDED. PENDING/WITHDRAWN 상태는 잠금 대상이 아니므로 건드리지 않음 -->
+    <update id="updateCompanyLockStatus">
+        UPDATE company
+        SET cmp_status = CASE WHEN #{lock} THEN 'SUSPENDED' ELSE 'ACTIVE' END
+        WHERE cmp_id = #{cmp_id} AND cmp_status IN ('ACTIVE', 'SUSPENDED')
+    </update>
+
+    <!-- 회사 자체를 탈퇴 처리 (company 테이블) -->
+    <update id="deleteCompany" parameterType="long">
+        UPDATE company
+        SET cmp_status = 'WITHDRAWN'
+        WHERE cmp_id = #{cmp_id}
+    </update>
+
+    <!-- 회사 삭제 시 소속 계정(회사 계정 + 사원 전체)도 함께 탈퇴 처리 -->
+    <update id="deleteCompanyUsers">
+        UPDATE users
+        SET u_deleted_at = #{now}, u_status = 'WITHDRAWN', u_updated_at = #{now}
+        WHERE cmp_id = #{cmp_id} AND u_account_type = 'CORPORATE'
+    </update>
+
+    <!-- 회사 플랜 변경 : 회사 계정 + 사원 전체에 동일하게 적용 -->
+    <update id="changeCompanyPlanUser">
+        UPDATE users
+        SET u_plan = #{cmp_plan}, u_updated_at = #{now}
+        WHERE cmp_id = #{cmp_id} AND u_account_type = 'CORPORATE'
+    </update>
+    <update id="changeCompanyPlanCompany">
+        UPDATE company
+        SET cmp_plan = #{cmp_plan}
+        WHERE cmp_id = #{cmp_id}
+    </update>
+
+    <!-- ── 로그인 이력 ─────────────────────────────────────────── -->
+
+    <select id="getLoginHistory" resultType="LoginHistoryVO1">
+        SELECT *
+        FROM login_history
+        ORDER BY lh_created_at DESC
+    </select>
+
+    <select id="getLoginHistoryByUser" parameterType="string"
+            resultType="LoginHistoryVO1">
+        SELECT *
+        FROM login_history
+        WHERE u_email = #{u_email}
+        ORDER BY lh_created_at DESC
+    </select>
+
+    <!-- ── 감사 로그 ─────────────────────────────────────────── -->
+
+    <select id="getAuditLog" resultType="AuditLogVO">
+        SELECT *
+        FROM audit_log
+        ORDER BY al_reg DESC
+    </select>
+
+    <select id="getAuditLogByUser" parameterType="string"
+            resultType="AuditLogVO">
+        SELECT *
+        FROM audit_log
+        WHERE al_target = #{u_email}
+        ORDER BY al_reg DESC
+    </select>
+
+    <!-- al_reg: DB 서버가 원격지(다른 시간대)에 있어 NOW() 대신 애플리케이션(KST)에서 계산한 시각을 그대로 넘김 -->
+    <insert id="addAuditLog"
+            useGeneratedKeys="true" keyProperty="vo.al_id">
+        INSERT INTO audit_log (al_source, al_source_role, al_source_email, al_type, al_target, al_target_email, al_context, al_reg)
+        VALUES (#{vo.al_source}, #{vo.al_source_role}, #{vo.al_source_email}, #{vo.al_type}, #{vo.al_target}, #{vo.al_target_email}, #{vo.al_context}, #{now})
+    </insert>
+
+    <!-- ── 권한 관리 ─────────────────────────────────────────── -->
+
+    <select id="getAuthority" resultType="AuthorityVO">
+        SELECT *
+        FROM authority
+    </select>
+
+    <update id="updateAuthority" parameterType="AuthorityVO">
+        UPDATE authority
+        SET
+            au_camera_sel         = #{au_camera_sel},
+            au_event_sel          = #{au_event_sel},
+            au_camera_setting     = #{au_camera_setting},
+            au_ai_analyze_setting = #{au_ai_analyze_setting},
+            au_user_management    = #{au_user_management},
+            au_system_setting     = #{au_system_setting},
+            au_ai_video_analysis  = #{au_ai_video_analysis}
+        WHERE au_role = #{au_role}
+    </update>
+
+    <!-- ── 보안 설정 ─────────────────────────────────────────── -->
+
+    <select id="getSecuritySettings" resultType="SecuritySettingVO">
+        SELECT *
+        FROM security_setting
+        ORDER BY ss_id
+    </select>
+
+    <update id="updateSecuritySetting">
+        UPDATE security_setting
+        SET ss_val = #{vo.ss_val}, ss_reg = #{now}
+        WHERE ss_id = #{vo.ss_id}
+    </update>
+
+    <!-- IP 화이트리스트처럼 같은 ss_name으로 값(ss_val)만 다른 행을 추가하는 용도 -->
+    <insert id="addSecuritySetting"
+            useGeneratedKeys="true" keyProperty="vo.ss_id">
+        INSERT INTO security_setting (ss_name, ss_val, ss_reg)
+        VALUES (#{vo.ss_name}, #{vo.ss_val}, #{now})
+    </insert>
+
+    <delete id="deleteSecuritySetting" parameterType="int">
+        DELETE FROM security_setting WHERE ss_id = #{ss_id}
+    </delete>
+
+    <!-- ── 약관 관리 ─────────────────────────────────────────── -->
+
+    <select id="getTermsList" resultType="TermsVO">
+        SELECT *
+        FROM terms
+        ORDER BY t_reg DESC
+    </select>
+
+    <select id="getTermDetail" parameterType="int"
+            resultType="TermsVO">
+        SELECT *
+        FROM terms
+        WHERE t_id = #{t_id}
+    </select>
+
+    <!-- 신규 약관 : 저장(게시)=t_upload true / 임시저장=false 로 생성 -->
+    <!-- t_reg: DB 서버가 원격지(다른 시간대)에 있어 NOW() 대신 애플리케이션(KST)에서 계산한 시각을 그대로 넘김 -->
+    <insert id="addTerm"
+            useGeneratedKeys="true" keyProperty="vo.t_id">
+        INSERT INTO terms (t_title, t_type, t_context, t_version, t_upload, t_req, t_reg)
+        VALUES (#{vo.t_title}, #{vo.t_type}, #{vo.t_context}, #{vo.t_version}, #{vo.t_upload}, #{vo.t_req}, #{now})
+    </insert>
+
+    <!-- 수정 폼에서 게시 여부(t_upload)도 함께 수정 가능 -->
+    <update id="updateTerm">
+        UPDATE terms
+        SET t_title   = #{vo.t_title},
+            t_type    = #{vo.t_type},
+            t_context = #{vo.t_context},
+            t_version = #{vo.t_version},
+            t_req     = #{vo.t_req},
+            t_upload  = #{vo.t_upload},
+            t_upreg   = #{now}
+        WHERE t_id = #{vo.t_id}
+    </update>
+
+    <!-- 약관 게시 : t_upload를 1로 전환 -->
+    <update id="publishTerm">
+        UPDATE terms
+        SET t_upload = true, t_upreg = #{now}
+        WHERE t_id = #{t_id}
+    </update>
+
+    <delete id="deleteTerm" parameterType="int">
+        DELETE FROM terms WHERE t_id = #{t_id}
+    </delete>
+
+    <!-- ── 관리자 계정 관리 ──────────────────────────────────── -->
+
+    <select id="getAdminList" resultType="UsersVO">
+        SELECT *
+        FROM users
+        WHERE u_is_admin = 1
+        ORDER BY u_created_at DESC
+    </select>
+
+    <insert id="addAdmin" parameterType="UsersVO"
+            useGeneratedKeys="true" keyProperty="u_id">
+        <!-- u_is_admin=1 로 표시해야 getAdminList(WHERE u_is_admin = 1)에 조회됨 -->
+        INSERT INTO users (u_account_type, u_email, u_password, u_nickname,
+                           u_role, u_is_admin)
+        VALUES ('PERSONAL', #{u_email}, #{u_password}, #{u_nickname}, #{u_role}, 1)
+    </insert>
+
+    <update id="toggleAdminLock">
+        UPDATE users
+        SET u_status = CASE
+                WHEN u_locked_until IS NULL OR u_locked_until &lt; #{now}
+                    THEN 'SUSPENDED'
+                ELSE 'ACTIVE'
+            END,
+            u_locked_until = CASE
+                WHEN u_locked_until IS NULL OR u_locked_until &lt; #{now}
+                    THEN #{lockUntil}
+                ELSE NULL
+            END,
+            u_updated_at = #{now}
+        WHERE u_email = #{u_email}
+    </update>
+
+    <update id="deleteAdmin">
+        UPDATE users
+        SET u_deleted_at = #{now}, u_status = 'WITHDRAWN', u_updated_at = #{now}
+        WHERE u_email = #{u_email} AND u_is_admin = 1
+    </update>
+
+    <!-- ── Q&A 관리 ───────────────────────────────────────────── -->
+
+    <select id="getQnAList" resultType="QnaVO">
+        SELECT *
+        FROM qna
+        ORDER BY qa_qreg DESC
+    </select>
+
+    <select id="getQnADetail" parameterType="int"
+            resultType="QnaVO">
+        SELECT *
+        FROM qna
+        WHERE qa_id = #{qa_id}
+    </select>
+
+    <update id="saveQnAAnswer">
+        UPDATE qna
+        SET qa_answer = #{vo.qa_answer},
+            qa_result = #{vo.qa_result},
+            qa_areg   = #{now}
+        WHERE qa_id = #{vo.qa_id}
+    </update>
+
+    <!-- ── 공지 관리 ─────────────────────────────────────────── -->
+
+    <select id="getNoticeList" resultType="NoticeVO">
+        SELECT *
+        FROM notice
+        ORDER BY no_top DESC, no_reg DESC
+    </select>
+
+    <!-- 감사 로그의 공지 삭제 대상명 조회용 : 삭제 전 제목 확보 -->
+    <select id="getNoticeTitle" parameterType="int" resultType="string">
+        SELECT no_title
+        FROM notice
+        WHERE no_id = #{no_id}
+    </select>
+
+    <!-- no_reg: 생성일시(불변) / no_upreg: 최초 업로드(게시)일시(불변) / no_editreg: 게시 후 수정일시 -->
+    <!-- now: DB 서버가 원격지(다른 시간대)에 있어 NOW() 대신 애플리케이션(KST)에서 계산한 시각을 그대로 넘김 -->
+    <insert id="addNotice"
+            useGeneratedKeys="true" keyProperty="vo.no_id">
+        INSERT INTO notice (no_type, no_target, u_email, no_name, no_title, no_context,no_reg,no_upreg,no_editreg,
+                            no_upload, no_chk, no_top)
+        VALUES (#{vo.no_type}, #{vo.no_target}, #{vo.u_email}, #{vo.no_name}, #{vo.no_title}, #{vo.no_context},#{now},
+                <choose>
+                    <when test="vo.no_upload">#{now}, #{now}</when>
+                    <otherwise>null, null</otherwise>
+                </choose>,
+                #{vo.no_upload}, #{vo.no_chk}, #{vo.no_top})
+    </insert>
+
+    <!-- 임시저장: 기존 행의 내용만 갱신, no_upload=0 고정, no_upreg/no_editreg는 건드리지 않음 -->
+    <update id="saveNotice" parameterType="NoticeVO">
+        UPDATE notice
+        SET no_type    = #{no_type},
+            no_target  = #{no_target},
+            u_email    = #{u_email},
+            no_name    = #{no_name},
+            no_title   = #{no_title},
+            no_context = #{no_context},
+            no_chk     = #{no_chk},
+            no_top     = #{no_top},
+            no_upload  = 0
+        WHERE no_id = #{no_id}
+    </update>
+
+    <!-- 등록/재등록: no_upload=1 고정. 최초 게시(기존 no_upload=0)면 no_upreg도 #{now}, 이미 게시된 걸 다시 저장하면 no_editreg만 #{now} -->
+    <update id="updateNotice">
+        UPDATE notice
+        SET no_type    = #{vo.no_type},
+            no_target  = #{vo.no_target},
+            u_email    = #{vo.u_email},
+            no_name    = #{vo.no_name},
+            no_title   = #{vo.no_title},
+            no_context = #{vo.no_context},
+            no_chk     = #{vo.no_chk},
+            no_top     = #{vo.no_top},
+            no_upreg   = IF(no_upload = 0, #{now}, no_upreg),
+            no_editreg = #{now},
+            no_upload  = 1
+        WHERE no_id = #{vo.no_id}
+    </update>
+
+    <delete id="deleteNotice" parameterType="int">
+        DELETE FROM notice WHERE no_id = #{no_id}
+    </delete>
+
+</mapper>

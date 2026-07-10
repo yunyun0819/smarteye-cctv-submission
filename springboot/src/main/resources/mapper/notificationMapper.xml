@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.notification.mapper.NotificationMapper">
+
+    <resultMap id="notificationResultMap" type="com.study.smarteyecctvintellij.notification.vo.NotificationVO">
+        <id property="notificationId" column="n_notification_id"/>
+        <result property="userId" column="u_id"/>
+        <result property="title" column="n_title"/>
+        <result property="message" column="n_message"/>
+        <result property="notificationType" column="n_notification_type"/>
+        <result property="read" column="n_is_read"/>
+        <result property="eventId" column="n_event_id"/>
+        <result property="cameraId" column="n_camera_id"/>
+        <result property="imageUrl" column="n_image_url"/>
+        <result property="priority" column="n_priority"/>
+        <result property="confidence" column="n_confidence"/>
+        <result property="aiSummary" column="n_ai_summary"/>
+        <result property="duplicateCount" column="n_duplicate_count"/>
+        <result property="cameraName" column="camera_name"/>
+        <result property="locationName" column="location_name"/>
+        <result property="createdAt" column="n_created_at"/>
+    </resultMap>
+
+    <!-- 유저의 전체 알림 목록 - 상세 모달용 카메라명·위치 포함
+         미확인(n_is_read=false) 알림을 먼저 모아 최상단에 보여주고, 그 안에서는 최신순 -->
+    <select id="selectNotificationsByUserId" parameterType="long" resultMap="notificationResultMap">
+        SELECT n.n_notification_id, n.u_id, n.n_title, n.n_message, n.n_notification_type,
+               n.n_is_read, n.n_event_id, n.n_camera_id, n.n_image_url, n.n_priority, n.n_confidence,
+               n.n_ai_summary, n.n_duplicate_count, n.n_created_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM notifications n
+        LEFT JOIN camera c ON n.n_camera_id = c.c_id
+        WHERE n.u_id = #{userId}
+        ORDER BY n.n_is_read ASC, n.n_created_at DESC
+    </select>
+
+    <!-- 유저의 알림 목록 페이지 조회 - 미확인 알림 최상단, limit/offset으로 드롭다운(10건)/전체 목록(20건)에서 공용 사용 -->
+    <select id="selectNotificationsByUserIdPaged" resultMap="notificationResultMap">
+        SELECT n.n_notification_id, n.u_id, n.n_title, n.n_message, n.n_notification_type,
+               n.n_is_read, n.n_event_id, n.n_camera_id, n.n_image_url, n.n_priority, n.n_confidence,
+               n.n_ai_summary, n.n_duplicate_count, n.n_created_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM notifications n
+        LEFT JOIN camera c ON n.n_camera_id = c.c_id
+        WHERE n.u_id = #{userId}
+        ORDER BY n.n_is_read ASC, n.n_created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <!-- 유저의 전체 알림 개수 (전체 목록 페이지 페이지네이션용) -->
+    <select id="countAllByUserId" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE u_id = #{userId}
+    </select>
+
+    <!-- 알림 전체 목록 페이지의 카테고리 탭 분류 - 프론트 NotificationModal.jsx의 classifyCategory()와
+         동일한 우선순위(타입으로 확정되는 유형 우선, 나머지는 제목·내용 키워드로 재분류)를 SQL로 재현.
+         두 로직이 서로 어긋나지 않도록 분류 기준을 변경할 때는 양쪽을 함께 수정해야 한다. -->
+    <sql id="categoryExpr">
+        CASE
+            WHEN n.n_notification_type IN ('FALL_DETECTED','SEIZURE_DETECTED','PROLONGED_FALL','UNCONSCIOUS_SUSPECTED') THEN 'emergency'
+            WHEN n.n_notification_type IN ('INTRUSION_DETECTED','BLACKLIST_PERSON_ALERT') THEN 'intrusion'
+            WHEN n.n_notification_type IN ('VEHICLE_DETECTED','BLACKLIST_ALERT') THEN 'vehicle'
+            WHEN n.n_notification_type = 'FIRE_DETECTED' THEN 'fire'
+            WHEN n.n_title LIKE '%응급%' OR n.n_message LIKE '%응급%' THEN 'emergency'
+            WHEN n.n_title LIKE '%침입%' OR n.n_message LIKE '%침입%' THEN 'intrusion'
+            WHEN n.n_title LIKE '%차량%' OR n.n_message LIKE '%차량%' THEN 'vehicle'
+            WHEN n.n_title LIKE '%화재%' OR n.n_message LIKE '%화재%' THEN 'fire'
+            ELSE 'system'
+        END
+    </sql>
+
+    <!-- 전체 목록 페이지 - 검색어·기간·카테고리 필터 적용 페이지 조회
+         (알림 전체 목록 페이지의 필터가 현재 페이지 20건 안에서만 동작하지 않도록 DB 레벨에서 필터링) -->
+    <select id="selectNotificationsByUserIdPagedFiltered" resultMap="notificationResultMap">
+        SELECT n.n_notification_id, n.u_id, n.n_title, n.n_message, n.n_notification_type,
+               n.n_is_read, n.n_event_id, n.n_camera_id, n.n_image_url, n.n_priority, n.n_confidence,
+               n.n_ai_summary, n.n_duplicate_count, n.n_created_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM notifications n
+        LEFT JOIN camera c ON n.n_camera_id = c.c_id
+        WHERE n.u_id = #{userId}
+        <if test="search != null and search != ''">
+            AND (n.n_title LIKE CONCAT('%', #{search}, '%') OR n.n_message LIKE CONCAT('%', #{search}, '%'))
+        </if>
+        <if test="dateFrom != null">
+            AND n.n_created_at &gt;= #{dateFrom}
+        </if>
+        <if test="dateTo != null">
+            AND n.n_created_at &lt; #{dateTo}
+        </if>
+        <if test="category != null and category != ''">
+            AND (<include refid="categoryExpr"/>) = #{category}
+        </if>
+        ORDER BY n.n_is_read ASC, n.n_created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <!-- 위 필터 조건에 매칭되는 전체 개수 -->
+    <select id="countAllByUserIdFiltered" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications n
+        WHERE n.u_id = #{userId}
+        <if test="search != null and search != ''">
+            AND (n.n_title LIKE CONCAT('%', #{search}, '%') OR n.n_message LIKE CONCAT('%', #{search}, '%'))
+        </if>
+        <if test="dateFrom != null">
+            AND n.n_created_at &gt;= #{dateFrom}
+        </if>
+        <if test="dateTo != null">
+            AND n.n_created_at &lt; #{dateTo}
+        </if>
+        <if test="category != null and category != ''">
+            AND (<include refid="categoryExpr"/>) = #{category}
+        </if>
+    </select>
+
+    <!-- 안읽은 알림 개수 -->
+    <select id="countUnread" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE u_id = #{userId}
+          AND n_is_read = FALSE
+    </select>
+
+    <!-- 지도 "이벤트 위치 표시" 전용 - 안읽음 우선이 아닌 순수 최신순, 카메라가 연결된 것만
+         (일반 목록 조회는 미확인 알림을 최상단에 올리는 정렬이라, 오래된 미확인 알림이 많으면
+          방금 발생한 이벤트가 limit 안에 안 들어와 지도에 표시되지 않는 문제가 있었음)
+         since 이후 발생한 것만 대상으로 해서, 알림이 뜸한 계정에서 며칠 지난 이벤트가 계속
+         지도 위 "최근 이벤트" 마커로 남아있는 것을 방지 -->
+    <select id="selectRecentWithCameraByUserId" resultMap="notificationResultMap">
+        SELECT n.n_notification_id, n.u_id, n.n_title, n.n_message, n.n_notification_type,
+               n.n_is_read, n.n_event_id, n.n_camera_id, n.n_image_url, n.n_priority, n.n_confidence,
+               n.n_ai_summary, n.n_duplicate_count, n.n_created_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM notifications n
+        LEFT JOIN camera c ON n.n_camera_id = c.c_id
+        WHERE n.u_id = #{userId}
+          AND n.n_camera_id IS NOT NULL
+          AND n.n_created_at >= #{since}
+        ORDER BY n.n_created_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 알림 읽음 처리 (본인 소유만) -->
+    <update id="updateRead">
+        UPDATE notifications
+        SET n_is_read = TRUE
+        WHERE n_notification_id = #{notificationId}
+          AND u_id = #{userId}
+    </update>
+
+    <!-- 전체 읽음 처리 -->
+    <update id="updateAllRead" parameterType="long">
+        UPDATE notifications
+        SET n_is_read = TRUE
+        WHERE u_id = #{userId}
+    </update>
+
+    <!-- 알림 저장 (AI 필터 통과 후) -->
+    <insert id="insertNotification" parameterType="com.study.smarteyecctvintellij.notification.vo.NotificationVO"
+            useGeneratedKeys="true" keyProperty="notificationId">
+        INSERT INTO notifications (u_id, n_title, n_message, n_notification_type, n_is_read, n_event_id, n_camera_id, n_image_url, n_priority, n_confidence, n_ai_summary, n_created_at)
+        VALUES (#{userId}, #{title}, #{message}, #{notificationType}, #{read}, #{eventId}, #{cameraId}, #{imageUrl}, #{priority}, #{confidence}, #{aiSummary}, #{createdAt})
+    </insert>
+
+    <!-- 동일 카메라·동일 알림유형이 시간 윈도우 내에 이미 발송된 알림 목록 (중복 알림 억제 + 카운트 증가용) -->
+    <select id="selectRecentByTypeAndCamera" resultMap="notificationResultMap">
+        SELECT n.n_notification_id, n.u_id, n.n_title, n.n_message, n.n_notification_type,
+               n.n_is_read, n.n_event_id, n.n_camera_id, n.n_image_url, n.n_priority, n.n_confidence,
+               n.n_ai_summary, n.n_duplicate_count, n.n_created_at,
+               c.c_name AS camera_name, c.c_location AS location_name
+        FROM notifications n
+        LEFT JOIN camera c ON n.n_camera_id = c.c_id
+        WHERE n.n_camera_id = #{cameraId}
+          AND n.n_notification_type = #{notificationType}
+          AND n.n_created_at >= #{since}
+    </select>
+
+    <!-- 중복 재감지 발생 시 기존 알림의 발생 횟수 +1 -->
+    <update id="incrementDuplicateCount" parameterType="long">
+        UPDATE notifications
+        SET n_duplicate_count = n_duplicate_count + 1
+        WHERE n_notification_id = #{notificationId}
+    </update>
+
+    <!-- 최근 1시간 동일 카메라·동일 알림유형 발생 횟수 (AI 중요도 분류용 frequency1h) -->
+    <select id="countNotificationsInLastHour" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE n_camera_id = #{cameraId}
+          AND n_notification_type = #{notificationType}
+          AND n_created_at >= #{since}
+    </select>
+
+    <!-- 알림 상세 모달용 - 카메라명·위치 조회 (신규 알림 생성 직후 SSE 페이로드에 즉시 반영하기 위함) -->
+    <select id="selectCameraNameLocation" parameterType="long" resultType="java.util.Map">
+        SELECT c_name AS name, c_location AS location
+        FROM camera
+        WHERE c_id = #{cameraId}
+    </select>
+
+    <!-- 테스트 알림용 - 사용자 소유 카메라 중 하나의 ID (없으면 null → 서비스에서 더미 값으로 폴백) -->
+    <select id="selectFirstCameraId" parameterType="String" resultType="Long">
+        SELECT c_id
+        FROM camera
+        WHERE u_id = #{userId}
+        ORDER BY c_id
+        LIMIT 1
+    </select>
+
+    <!-- 오늘 알림 건수 -->
+    <select id="countToday" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE u_id = #{userId}
+          AND DATE(n_created_at) = CURDATE()
+    </select>
+
+    <!-- 오늘 위험도별 건수 -->
+    <select id="countTodayByPriority" parameterType="long" resultType="java.util.Map">
+        SELECT
+            IFNULL(SUM(n_priority = 'LOW'),      0) AS low,
+            IFNULL(SUM(n_priority = 'MEDIUM'),   0) AS medium,
+            IFNULL(SUM(n_priority = 'HIGH'),     0) AS high,
+            IFNULL(SUM(n_priority = 'CRITICAL'), 0) AS critical
+        FROM notifications
+        WHERE u_id = #{userId}
+          AND DATE(n_created_at) = CURDATE()
+    </select>
+
+    <!-- 이번 달 알림 건수 -->
+    <select id="countMonthly" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE u_id = #{userId}
+          AND YEAR(n_created_at)  = YEAR(NOW())
+          AND MONTH(n_created_at) = MONTH(NOW())
+    </select>
+
+    <!-- 알림 단건 삭제 (본인 소유만) -->
+    <delete id="deleteNotification">
+        DELETE FROM notifications
+        WHERE n_notification_id = #{notificationId}
+          AND u_id = #{userId}
+    </delete>
+
+    <!-- 마이페이지 - 사용자 카메라의 평균 영상 보관일수 (camera_configs JOIN camera) -->
+    <select id="selectAvgStorageTime" parameterType="String" resultType="java.lang.Integer">
+        SELECT ROUND(AVG(cc.cc_storage_time))
+        FROM camera_configs cc
+        JOIN camera c ON cc.c_id = c.c_id
+        WHERE c.u_id = #{userId}
+    </select>
+
+    <!-- 마이페이지 - 최근 7일 일자별 이벤트 발생 건수 (event_log JOIN camera) -->
+    <select id="selectWeeklyEventCounts" parameterType="String" resultType="java.util.Map">
+        SELECT DATE_FORMAT(el.el_detected_at, '%Y-%m-%d') AS date,
+               COUNT(*) AS count
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        WHERE c.u_id = #{userId}
+          AND el.el_detected_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+        GROUP BY DATE_FORMAT(el.el_detected_at, '%Y-%m-%d')
+        ORDER BY date
+    </select>
+
+    <!-- 마이페이지 - 계정 정보 조회 (비밀번호 제외) -->
+    <select id="selectUserProfile" parameterType="long" resultType="com.study.smarteyecctvintellij.notification.vo.UserProfileVO">
+        SELECT u_id AS userId, u_email AS email, u_nickname AS nickname, u_profile_image_url AS profileImageUrl, u_company AS company, u_phone AS phone
+        FROM users
+        WHERE u_id = #{userId}
+    </select>
+
+    <!-- 마이페이지 - 계정 정보 수정 (닉네임/이메일/프로필이미지/회사명/전화번호)
+         company·phone은 이 값을 모르는 호출(예: 회사명만 저장)도 있어 COALESCE로 기존 값을 보존 -->
+    <update id="updateUserProfile" parameterType="com.study.smarteyecctvintellij.notification.vo.UserProfileVO">
+        UPDATE users
+        SET u_nickname = #{nickname},
+            u_email = #{email},
+            u_profile_image_url = #{profileImageUrl},
+            u_company = COALESCE(#{company}, u_company),
+            u_phone = COALESCE(#{phone}, u_phone),
+            u_updated_at = NOW()
+        WHERE u_id = #{userId}
+    </update>
+
+    <!-- 마이페이지 - 현재 비밀번호 해시 조회 (변경 전 확인용) -->
+    <select id="selectPasswordHash" parameterType="long" resultType="String">
+        SELECT u_password
+        FROM users
+        WHERE u_id = #{userId}
+    </select>
+
+    <!-- 마이페이지 - 비밀번호 변경 -->
+    <update id="updatePassword">
+        UPDATE users
+        SET u_password = #{passwordHash},
+            u_updated_at = NOW()
+        WHERE u_id = #{userId}
+    </update>
+
+    <!-- 마이페이지 - 회원 탈퇴 (실제 삭제 아님, 상태만 변경) -->
+    <update id="withdrawUser" parameterType="long">
+        UPDATE users
+        SET u_status = 'WITHDRAWN',
+            u_deleted_at = NOW(),
+            u_updated_at = NOW()
+        WHERE u_id = #{userId}
+    </update>
+
+    <!-- 관리자 여부 조회 (알림 설정에서 관리자 전용 알림 타입 노출 여부 판단용) -->
+    <select id="selectIsAdmin" parameterType="long" resultType="java.lang.Boolean">
+        SELECT u_is_admin
+        FROM users
+        WHERE u_id = #{userId}
+    </select>
+
+    <!-- ── 관리자 알림 피드 (users/audit_log 스냅샷 조회 - 별도 트리거 없이 기존 계정 데이터만 읽음) ── -->
+
+    <!-- 최근 신규 회원 가입 -->
+    <select id="selectAdminSignupEvents" resultType="java.util.Map">
+        SELECT u_id         AS id,
+               u_nickname   AS name,
+               u_email      AS email,
+               u_created_at AS ts
+        FROM users
+        ORDER BY u_created_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 최근 회원 탈퇴 -->
+    <select id="selectAdminWithdrawalEvents" resultType="java.util.Map">
+        SELECT u_id         AS id,
+               u_nickname   AS name,
+               u_email      AS email,
+               u_deleted_at AS ts
+        FROM users
+        WHERE u_status = 'WITHDRAWN' AND u_deleted_at IS NOT NULL
+        ORDER BY u_deleted_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 최근 계정 잠금 처리 (수동 잠금·관리자 잠금 모두 al_type='LOCK'으로 기록됨, 잠금 해제는 'UPDATE'라 제외됨) -->
+    <select id="selectAdminLockEvents" resultType="java.util.Map">
+        SELECT al_id          AS id,
+               al_target      AS name,
+               al_target_email AS email,
+               al_context     AS context,
+               al_reg         AS ts
+        FROM audit_log
+        WHERE al_type = 'LOCK'
+        ORDER BY al_reg DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 최근 관리자 권한(역할) 변경 -->
+    <select id="selectAdminRoleChangeEvents" resultType="java.util.Map">
+        SELECT al_id          AS id,
+               al_target      AS name,
+               al_target_email AS email,
+               al_context     AS context,
+               al_reg         AS ts
+        FROM audit_log
+        WHERE al_type = 'UPDATE' AND al_context LIKE '역할 변경%'
+        ORDER BY al_reg DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 마이페이지 - 최근 로그인 이력 (login_history 테이블은 login/ 패키지의 UserServiceImpl이 로그인
+         성공/실패 시 이미 기록하므로 여기서는 조회만 한다. User-Agent·GeoIP는 수집하지 않으므로
+         브라우저/OS/접속지역 없이 일시·IP·성공여부만 반환) -->
+    <select id="selectLoginHistory" resultType="java.util.Map">
+        SELECT lh_id          AS id,
+               lh_login_type  AS loginType,
+               lh_status      AS status,
+               lh_ip_address  AS ipAddress,
+               lh_created_at  AS createdAt
+        FROM login_history
+        WHERE u_id = #{userId}
+        ORDER BY lh_created_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- event_log 중 아직 알림으로 변환되지 않은 이벤트 목록 (심각도 무관 - 정상 포함)
+         - notifications.n_event_id로 이미 알림 생성 여부를 판단 (동일 이벤트 중복 알림 방지)
+         - 심각도별 알림 발송 여부는 더 이상 여기서 걸러내지 않고, 위험도별 알림 설정(RISK_*_WEB)에 위임한다
+         - since 이후 감지된 이벤트만 대상으로 해서, 알림 설정이 꺼져 있어 영영 알림으로 전환되지 않는
+           오래된 이벤트가 폴링마다 계속 다시 조회되며 대상 목록이 무한히 늘어나는 것을 방지
+         - 낙상/발작/장시간낙상/의식불명 이벤트는 ai-server가 /api/notifications/fall-event로 별도 직접
+           콜백해 NotificationService.processXXXEvent가 이미 알림을 생성하므로 여기서 다시 만들면 중복이 됨.
+           단, 이 알림은 event_log 콜백(eventIngestUrl)과 별개 요청으로 생성돼 n_event_id가 비어 있어
+           위 LEFT JOIN 조건만으로는 걸러지지 않으므로 제목으로 명시 제외한다 -->
+    <select id="selectUnnotifiedSeverityEvents" resultType="java.util.Map">
+        SELECT el.el_event_id   AS eventId,
+               el.el_camera_id  AS cameraId,
+               c.u_id           AS userId,
+               el.el_severity   AS severity,
+               el.el_event_title   AS title,
+               el.el_event_message AS message,
+               el.el_image_url  AS imageUrl,
+               el.el_detected_at AS detectedAt,
+               el.el_is_blacklist AS isBlacklist,
+               el.el_confidence AS confidence
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        LEFT JOIN notifications n ON n.n_event_id = el.el_event_id
+        WHERE el.el_detected_at >= #{since}
+          AND n.n_notification_id IS NULL
+          AND el.el_event_title NOT IN ('낙상 감지', '발작 감지', '장시간 낙상', '의식불명 의심')
+        ORDER BY el.el_detected_at
+    </select>
+
+</mapper>

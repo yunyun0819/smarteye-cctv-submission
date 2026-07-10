@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  통계 리포트(Reports.jsx)/AI 분석(AIAnalysis.jsx) 백엔드 SQL 매퍼.
+  전부 camera.u_id로 사용자 스코프를 걸고, "오늘"(자정~현재) 범위로 집계한다.
+  대응 인터페이스: AnalysisMapper.java
+-->
+
+<mapper namespace="com.study.smarteyecctvintellij.analysis.mapper.AnalysisMapper">
+
+    <select id="selectHourlyPersonCounts" resultType="java.util.Map">
+        SELECT HOUR(el.el_detected_at) AS hourVal, COUNT(*) AS cnt
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+        WHERE c.u_id = #{userId}
+          AND etc.etc_event_type_code = 'person'
+          <!-- NMS가 중복으로 마킹한 행은 집계에서 제외 (마킹 전 구버전 행은 NULL) -->
+          AND (el.el_is_duplicate IS NULL OR el.el_is_duplicate = 'N')
+          AND el.el_detected_at >= #{startDate}
+          AND el.el_detected_at &lt; #{endDate}
+        GROUP BY HOUR(el.el_detected_at)
+    </select>
+
+    <select id="selectHourlyVehicleCounts" resultType="java.util.Map">
+        SELECT HOUR(el.el_detected_at) AS hourVal,
+               CASE
+                   WHEN el.el_event_title LIKE '입차%' THEN 'entrance'
+                   WHEN el.el_event_title LIKE '출차%' THEN 'exit'
+                   ELSE 'other'
+               END AS status,
+               COUNT(*) AS cnt
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+        WHERE c.u_id = #{userId}
+          AND etc.etc_event_type_code = 'vehicle'
+          AND (el.el_event_title LIKE '입차%' OR el.el_event_title LIKE '출차%')
+          AND (el.el_is_duplicate IS NULL OR el.el_is_duplicate = 'N')
+          AND el.el_detected_at >= #{startDate}
+          AND el.el_detected_at &lt; #{endDate}
+        GROUP BY HOUR(el.el_detected_at), status
+    </select>
+
+    <select id="selectCameraUtilization" resultType="java.util.Map">
+        SELECT c.c_id AS cameraId, c.c_name AS name, c.c_status AS status,
+               COUNT(el.el_event_id) AS detections,
+               SUM(CASE WHEN el.el_severity IN ('경고', '위험') THEN 1 ELSE 0 END) AS alerts
+        FROM camera c
+        LEFT JOIN event_log el
+            ON el.el_camera_id = c.c_id
+           AND (el.el_is_duplicate IS NULL OR el.el_is_duplicate = 'N')
+           AND el.el_detected_at >= #{startDate}
+           AND el.el_detected_at &lt; #{endDate}
+        WHERE c.u_id = #{userId}
+          AND c.c_deleted_at IS NULL
+        GROUP BY c.c_id, c.c_name, c.c_status
+        ORDER BY detections DESC
+    </select>
+
+    <select id="selectRecentDetections" resultType="java.util.Map">
+        SELECT el.el_event_id AS id,
+               etc.etc_event_type_code AS typeCode,
+               el.el_source_name AS camera,
+               el.el_camera_id AS cameraId,
+               el.el_confidence AS confidence,
+               el.el_plate_number AS plateNumber,
+               el.el_event_message AS detail,
+               el.el_detected_at AS detectedAt
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        LEFT JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+        WHERE c.u_id = #{userId}
+          AND (el.el_is_duplicate IS NULL OR el.el_is_duplicate = 'N')
+          AND el.el_detected_at >= CURDATE()
+          AND el.el_detected_at &lt; CURDATE() + INTERVAL 1 DAY
+        ORDER BY el.el_detected_at DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.map.mapper.MapMapper">
+
+    <!-- ── ResultMap ──────────────────────────────────────────── -->
+
+    <resultMap id="floorResultMap" type="com.study.smarteyecctvintellij.map.vo.MapFloorVO">
+        <id     property="mfId"        column="mf_id"/>
+        <result property="uId"         column="u_id"/>
+        <result property="mfName"      column="mf_name"/>
+        <result property="mfOrder"     column="mf_order"/>
+        <result property="mfImagePath" column="mf_image_path"/>
+        <result property="mfCreatedAt" column="mf_created_at"/>
+        <result property="mfUpdatedAt" column="mf_updated_at"/>
+    </resultMap>
+
+    <resultMap id="placementResultMap" type="com.study.smarteyecctvintellij.map.vo.MapPlacementVO">
+        <id     property="mpId"       column="mp_id"/>
+        <result property="mfId"       column="mf_id"/>
+        <result property="cId"        column="c_id"/>
+        <result property="mpX"        column="mp_x"/>
+        <result property="mpY"        column="mp_y"/>
+        <result property="mpRotation" column="mp_rotation"/>
+    </resultMap>
+
+    <!-- ── 도면 조회 ───────────────────────────────────────────── -->
+
+    <select id="selectFloorsByUserId" parameterType="string" resultMap="floorResultMap">
+        SELECT mf_id, u_id, mf_name, mf_order, mf_image_path, mf_created_at, mf_updated_at
+        FROM map_floor
+        WHERE u_id = #{userId}
+        ORDER BY mf_order ASC
+    </select>
+
+    <select id="countFloorsByUserId" parameterType="string" resultType="int">
+        SELECT COUNT(*) FROM map_floor WHERE u_id = #{userId}
+    </select>
+
+    <select id="selectFloorById" parameterType="long" resultMap="floorResultMap">
+        SELECT mf_id, u_id, mf_name, mf_order, mf_image_path, mf_created_at, mf_updated_at
+        FROM map_floor
+        WHERE mf_id = #{mfId}
+    </select>
+
+    <!-- ── 도면 생성 / 수정 / 삭제 ────────────────────────────── -->
+
+    <insert id="insertFloor" parameterType="com.study.smarteyecctvintellij.map.vo.MapFloorVO"
+            useGeneratedKeys="true" keyProperty="mfId">
+        INSERT INTO map_floor (u_id, mf_name, mf_order, mf_image_path)
+        VALUES (#{uId}, #{mfName}, #{mfOrder}, #{mfImagePath})
+    </insert>
+
+    <update id="updateFloor" parameterType="com.study.smarteyecctvintellij.map.vo.MapFloorVO">
+        UPDATE map_floor
+        SET mf_name       = #{mfName},
+            mf_image_path = #{mfImagePath}
+        WHERE mf_id = #{mfId}
+    </update>
+
+    <delete id="deleteFloor" parameterType="long">
+        DELETE FROM map_floor WHERE mf_id = #{mfId}
+    </delete>
+
+    <!-- ── 카메라 배치 조회 / 저장 / 삭제 ───────────────────────── -->
+
+    <select id="selectPlacementsByFloorId" parameterType="long" resultMap="placementResultMap">
+        SELECT mp_id, mf_id, c_id, mp_x, mp_y, mp_rotation
+        FROM map_camera_placement
+        WHERE mf_id = #{mfId}
+    </select>
+
+    <insert id="insertPlacement" parameterType="com.study.smarteyecctvintellij.map.vo.MapPlacementVO">
+        INSERT INTO map_camera_placement (mf_id, c_id, mp_x, mp_y, mp_rotation)
+        VALUES (#{mfId}, #{cId}, #{mpX}, #{mpY}, #{mpRotation})
+    </insert>
+
+    <delete id="deletePlacementsByFloorId" parameterType="long">
+        DELETE FROM map_camera_placement WHERE mf_id = #{mfId}
+    </delete>
+
+</mapper>

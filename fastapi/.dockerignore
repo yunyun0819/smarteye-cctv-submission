@@ -1,0 +1,12 @@
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+.git
+.idea
+.env
+
+# Dockerfile이 빌드 중에 직접 내려받으므로 로컬에 이미 있어도 빌드 컨텍스트로 보내지 않는다.
+models/*.gguf

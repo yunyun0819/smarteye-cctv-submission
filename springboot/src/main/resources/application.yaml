@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: smarteye-cctv-intelliJ
+  config:
+    import: optional:file:.env[.properties]
+  mvc:
+    async:
+      request-timeout: -1   # SSE 연결 타임아웃 해제
+
+  servlet:
+    multipart:
+      max-file-size: 5MB    # 마이페이지 프로필 이미지 업로드 제한
+      max-request-size: 6MB
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_HOST}
+    username: ${DB_USER}
+    password: ${DB_PASS}
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.study.smarteyecctvintellij
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-validity: ${JWT_AT}
+  refresh-token-validity: ${JWT_RT}
+
+cors:
+  allowed-origins: ${CORS_ORIGINS}
+
+ai:
+  server-url: ${AI_SERVER_URL:http://localhost:8001}  # smarteye-cctv-fastapi (eventlog /event/classify), README 기본 실행 포트와 동일
+
+vision:
+  server-url: ${VISION_SERVER_URL:http://localhost:8000}  # CCTV 비전 AI 파이프라인(FastAPI, fastapi/)
+
+server:
+  callback-url: ${SERVER_CALLBACK_URL:http://localhost:8080}  # AI/CCTV 콜백 수신 URL
+
+app:
+  # [김도희] 로컬 개발용 JWT 우회 (JwtRequestFilter)
+  dev:
+    auth-bypass: ${DEV_AUTH_BYPASS:false}
+    mock-user-id: ${DEV_MOCK_USER_ID:1}
+  # 개발 중 mock 로그인 토큰 허용 — 프로덕션 배포 시 반드시 false로 설정
+  mock-auth-enabled: ${MOCK_AUTH_ENABLED:true}
+
+# [김도희] 이벤트 로그 · 자동 분류 · NMS 설정
+eventlog:
+  classification:
+    default-model: ${EVENTLOG_DEFAULT_MODEL:SGDRegressor}
+  nms:
+    window-seconds: ${EVENTLOG_NMS_WINDOW_SECONDS:60}
+
+# 알림 중복 억제 - 동일 카메라·동일 유형 재감지가 이 시간(초) 이내면 새 알림 대신 발생 횟수(duplicateCount)만 증가
+notification:
+  dedup:
+    window-seconds: ${NOTIFICATION_DEDUP_WINDOW_SECONDS:30}

@@ -1,0 +1,312 @@
+/* ──────────────────────────────────────────
+   NotificationModal.css
+   알림 모달 스타일 — 다크 테마 (#11151c 기반)
+────────────────────────────────────────── */
+
+/* ── 모달 컨테이너 ── */
+.notif-modal {
+  position: fixed;
+  width: 320px;
+  background: #11151c;
+  border: 1px solid rgba(0, 212, 255, 0.15);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+  z-index: 9999;
+  overflow: hidden;
+  /* 열릴 때 슬라이드 인 애니메이션 */
+  animation: notif-slide-in 0.18s ease;
+}
+
+@keyframes notif-slide-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0);    }
+}
+
+/* ── 헤더 ── */
+.notif-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid rgba(0, 212, 255, 0.08);
+}
+
+/* 헤더 왼쪽: 아이콘 + "알림" 텍스트 + 미읽음 배지 */
+.notif-modal__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+/* 읽지 않은 알림 수 배지 */
+.notif-modal__unread-badge {
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+
+/* 헤더 오른쪽: 모두읽음 버튼 + 닫기 버튼 */
+.notif-modal__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 모두읽음 버튼 */
+.notif-modal__read-all-btn {
+  font-size: 11px;
+  color: #00d4ff;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background 0.15s;
+  font-family: inherit;
+}
+.notif-modal__read-all-btn:hover {
+  background: rgba(0, 212, 255, 0.08);
+}
+
+/* 닫기(X) 버튼 */
+.notif-modal__close-btn {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #64748b;
+  padding: 2px;
+  border-radius: 4px;
+  transition: color 0.15s;
+}
+.notif-modal__close-btn:hover {
+  color: #e2e8f0;
+}
+
+/* ── 카테고리 탭 ── */
+.notif-modal__tabs {
+  display: flex;
+  padding: 8px 14px 0;
+  gap: 2px;
+  border-bottom: 1px solid rgba(0, 212, 255, 0.08);
+}
+
+.notif-modal__tab {
+  font-size: 11px;
+  color: #64748b;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 5px 10px 7px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+  font-family: inherit;
+}
+.notif-modal__tab:hover {
+  color: #94a3b8;
+}
+/* 선택된 탭 */
+.notif-modal__tab.active {
+  color: #00d4ff;
+  border-bottom-color: #00d4ff;
+}
+
+/* ── 알림 목록 ── */
+.notif-modal__list {
+  max-height: 380px;
+  overflow-y: auto;
+  /* 커스텀 스크롤바 (Firefox) */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 212, 255, 0.2) transparent;
+}
+/* 커스텀 스크롤바 (Chrome/Safari) */
+.notif-modal__list::-webkit-scrollbar {
+  width: 4px;
+}
+.notif-modal__list::-webkit-scrollbar-thumb {
+  background: rgba(0, 212, 255, 0.2);
+  border-radius: 2px;
+}
+.notif-modal__list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Empty state & 로딩 ── */
+.notif-modal__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 20px;
+  color: #475569;
+  font-size: 12px;
+}
+
+/* 로딩 스피너 */
+.notif-modal__spinner {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(0, 212, 255, 0.15);
+  border-top-color: #00d4ff;
+  border-radius: 50%;
+  animation: notif-spin 0.7s linear infinite;
+}
+@keyframes notif-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── 알림 카드 ── */
+.notif-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 0.15s;
+  position: relative;
+}
+.notif-card:last-child {
+  border-bottom: none;
+}
+.notif-card:hover {
+  background: rgba(0, 212, 255, 0.04);
+}
+/* 읽은 알림 — opacity로 구분 */
+.notif-card--read {
+  opacity: 0.5;
+}
+
+/* SSE 실시간 수신 알림 — 입장 시 하이라이트 후 자연스럽게 사라짐 */
+.notif-card--new {
+  animation: notif-highlight 2s ease forwards;
+}
+@keyframes notif-highlight {
+  0%   { background: rgba(0, 212, 255, 0.12); }
+  100% { background: transparent; }
+}
+
+/* ── 썸네일 영역 ── */
+.notif-card__thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+/* 썸네일 이미지 */
+.notif-card__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 썸네일 로드 실패 시 타입 아이콘 fallback */
+.notif-card__thumb-icon {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+}
+
+/* 읽지 않은 알림 표시 점 */
+.notif-card__dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  background: #00d4ff;
+  border-radius: 50%;
+  border: 1.5px solid #11151c;
+}
+
+/* ── 알림 텍스트 영역 ── */
+.notif-card__body {
+  flex: 1;
+  min-width: 0; /* 말줄임 처리를 위한 flex 자식 설정 */
+}
+
+/* 알림 제목 행 (제목 + 반복 발생 횟수 뱃지) */
+.notif-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  min-width: 0;
+}
+
+/* 알림 제목 */
+.notif-card__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* 반복 발생 횟수 뱃지 - 30초 dedup 윈도우 내 동일 카메라·유형 재감지 시 SSE로 갱신 */
+.notif-card__dup-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 10px;
+  padding: 0 6px;
+  line-height: 1.6;
+}
+
+/* 알림 메시지 — 2줄까지 표시 후 말줄임 */
+.notif-card__msg {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 알림 시간 */
+.notif-card__time {
+  font-size: 10px;
+  color: #334155;
+  margin-top: 4px;
+}
+
+/* ── 개별 삭제(X) 버튼 ── */
+.notif-card__delete {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #334155;
+  padding: 3px;
+  border-radius: 3px;
+  margin-top: 1px;
+  transition: color 0.15s, background 0.15s;
+}
+.notif-card__delete:hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}

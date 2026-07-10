@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.login.mapper.UserMapper">
+
+    <!-- UserVO 매핑을 위한 ResultMap 정의 -->
+    <resultMap id="userResultMap" type="com.study.smarteyecctvintellij.login.vo.UserVO">
+        <id property="uId" column="u_id"/>
+        <result property="uAccountType" column="u_account_type"/>
+        <result property="uEmail" column="u_email"/>
+        <result property="uPassword" column="u_password"/>
+        <result property="uNickname" column="u_nickname"/>
+        <result property="uCompanyName" column="u_company_name"/>
+        <result property="uEmployeeId" column="u_employee_id"/>
+        <result property="uProfileImageUrl" column="u_profile_image_url"/>
+        <result property="uProvider" column="u_provider"/>
+        <result property="uProviderId" column="u_provider_id"/>
+        <result property="uIsEmailVerified" column="u_is_email_verified"/>
+        <result property="uFailedLoginAttempts" column="u_failed_login_attempts"/>
+        <result property="uLockedUntil" column="u_locked_until"/>
+        <result property="uRole" column="u_role"/>
+        <result property="uStatus" column="u_status"/>
+        <result property="uCreatedAt" column="u_created_at"/>
+        <result property="uUpdatedAt" column="u_updated_at"/>
+        <result property="uDeletedAt" column="u_deleted_at"/>
+    </resultMap>
+
+    <!-- 이메일로 사용자 정보 조회 -->
+    <select id="selectUserByEmail" parameterType="string" resultMap="userResultMap">
+        SELECT *
+        FROM users
+        WHERE u_email = #{uEmail}
+    </select>
+
+    <!-- 로그인 이력 삽입 -->
+    <insert id="insertLoginHistory" parameterType="com.study.smarteyecctvintellij.login.vo.LoginHistoryVO">
+        INSERT INTO login_history (u_id, lh_attempt_email, lh_login_type, lh_status, lh_ip_address, lh_created_at)
+        VALUES (#{uId}, #{lhAttemptEmail}, #{lhLoginType}, #{lhStatus}, #{lhIpAddress}, NOW())
+    </insert>
+
+</mapper>

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.study.smarteyecctvintellij.camera.vehicle.mapper.VehicleMapper">
+
+    <!-- ── event_log(etc_event_type_code='vehicle') 기반 출입 기록 ──── -->
+    <!-- camera_vehicle_entry_log 테이블은 삭제되었다(2026-07-07). event_log는 방향이
+         확정된("entrance"/"exit") 건만 AI 파이프라인이 발행하므로, "출입 기록" 탭은
+         확정된 입출차만 보여준다. FastAPI(vehicle_repo.has_open_entrance)도 짝 카메라
+         검증 시 동일하게 event_log를 유일한 출처로 조회한다. -->
+
+    <resultMap id="vehicleEntryLogResultMap" type="VehicleEntryLogVO">
+        <id     property="eventId"     column="event_id"/>
+        <result property="cameraId"    column="camera_id"/>
+        <result property="cameraName"  column="camera_name"/>
+        <result property="plateText"   column="plate_text"/>
+        <result property="status"      column="status"/>
+        <result property="isBlacklist" column="is_blacklist"/>
+        <result property="isRegular"   column="is_regular"/>
+        <result property="confidence"  column="confidence"/>
+        <result property="detectedAt"  column="detected_at"/>
+    </resultMap>
+
+    <select id="selectEntryLogsByUserId" resultMap="vehicleEntryLogResultMap">
+        SELECT el.el_event_id AS event_id,
+               el.el_camera_id AS camera_id,
+               c.c_name AS camera_name,
+               el.el_plate_number AS plate_text,
+               CASE
+                   WHEN el.el_event_title LIKE '입차%' THEN 'entrance'
+                   WHEN el.el_event_title LIKE '출차%' THEN 'exit'
+                   WHEN el.el_event_title LIKE '불법주차%' THEN 'alert'
+                   ELSE 'detected'
+               END AS status,
+               (el.el_is_blacklist = 'Y') AS is_blacklist,
+               (crv.crv_id IS NOT NULL) AS is_regular,
+               el.el_confidence AS confidence,
+               el.el_detected_at AS detected_at
+        FROM event_log el
+        JOIN camera c ON el.el_camera_id = c.c_id
+        JOIN event_type_code etc ON el.etc_event_type_id = etc.etc_event_type_id
+        LEFT JOIN camera_regular_vehicle crv
+               ON crv.crv_plate_text = el.el_plate_number AND crv.u_id = c.u_id
+        WHERE c.u_id = #{userId}
+          AND etc.etc_event_type_code = 'vehicle'
+          <!-- NMS가 중복으로 마킹한 행은 목록에서 제외 (마킹 전 구버전 행은 NULL) -->
+          AND (el.el_is_duplicate IS NULL OR el.el_is_duplicate = 'N')
+        <if test="plate != null and plate != ''">
+            AND el.el_plate_number LIKE CONCAT('%', #{plate}, '%')
+        </if>
+        ORDER BY el.el_detected_at DESC
+    </select>
+
+    <!-- ── camera_vehicle_blacklist ────────────────────────────────── -->
+
+    <resultMap id="vehicleBlacklistResultMap" type="VehicleBlacklistVO">
+        <id     property="cvbId"    column="cvb_id"/>
+        <result property="uId"      column="u_id"/>
+        <result property="plateText" column="cvb_plate_text"/>
+        <result property="reason"   column="cvb_reason"/>
+        <result property="addedBy"  column="cvb_added_by"/>
+        <result property="addedAt"  column="cvb_added_at"/>
+        <result property="hitCount" column="cvb_hit_count"/>
+    </resultMap>
+
+    <select id="selectBlacklistByUserId" parameterType="string" resultMap="vehicleBlacklistResultMap">
+        SELECT cvb_id, u_id, cvb_plate_text, cvb_reason, cvb_added_by, cvb_added_at, cvb_hit_count
+        FROM camera_vehicle_blacklist
+        WHERE u_id = #{userId}
+        ORDER BY cvb_added_at DESC
+    </select>
+
+    <select id="selectBlacklistByUserIdAndPlate" resultMap="vehicleBlacklistResultMap">
+        SELECT cvb_id, u_id, cvb_plate_text, cvb_reason, cvb_added_by, cvb_added_at, cvb_hit_count
+        FROM camera_vehicle_blacklist
+        WHERE u_id = #{userId} AND cvb_plate_text = #{plate}
+    </select>
+
+    <insert id="insertBlacklist" parameterType="VehicleBlacklistVO"
+            useGeneratedKeys="true" keyProperty="cvbId">
+        INSERT INTO camera_vehicle_blacklist
+            (u_id, cvb_plate_text, cvb_reason, cvb_added_by, cvb_added_at, cvb_hit_count)
+        VALUES
+            (#{uId}, #{plateText}, #{reason}, #{addedBy}, #{addedAt}, #{hitCount})
+    </insert>
+
+    <delete id="deleteBlacklistByIdAndUserId">
+        DELETE FROM camera_vehicle_blacklist WHERE cvb_id = #{id} AND u_id = #{userId}
+    </delete>
+
+    <update id="incrementBlacklistHitCount">
+        UPDATE camera_vehicle_blacklist
+        SET cvb_hit_count = cvb_hit_count + 1
+        WHERE u_id = #{userId} AND cvb_plate_text = #{plate}
+    </update>
+
+    <!-- ── camera_regular_vehicle ──────────────────────────────────── -->
+
+    <resultMap id="regularVehicleResultMap" type="RegularVehicleVO">
+        <id     property="crvId"     column="crv_id"/>
+        <result property="uId"       column="u_id"/>
+        <result property="plateText" column="crv_plate_text"/>
+        <result property="ownerName" column="crv_owner_name"/>
+        <result property="memo"      column="crv_memo"/>
+        <result property="addedBy"   column="crv_added_by"/>
+        <result property="addedAt"   column="crv_added_at"/>
+    </resultMap>
+
+    <select id="selectRegularByUserId" parameterType="string" resultMap="regularVehicleResultMap">
+        SELECT crv_id, u_id, crv_plate_text, crv_owner_name, crv_memo, crv_added_by, crv_added_at
+        FROM camera_regular_vehicle
+        WHERE u_id = #{userId}
+        ORDER BY crv_added_at DESC
+    </select>
+
+    <select id="selectRegularByUserIdAndPlate" resultMap="regularVehicleResultMap">
+        SELECT crv_id, u_id, crv_plate_text, crv_owner_name, crv_memo, crv_added_by, crv_added_at
+        FROM camera_regular_vehicle
+        WHERE u_id = #{userId} AND crv_plate_text = #{plate}
+    </select>
+
+    <insert id="insertRegular" parameterType="RegularVehicleVO"
+            useGeneratedKeys="true" keyProperty="crvId">
+        INSERT INTO camera_regular_vehicle
+            (u_id, crv_plate_text, crv_owner_name, crv_memo, crv_added_by, crv_added_at)
+        VALUES
+            (#{uId}, #{plateText}, #{ownerName}, #{memo}, #{addedBy}, #{addedAt})
+    </insert>
+
+    <delete id="deleteRegularByIdAndUserId">
+        DELETE FROM camera_regular_vehicle WHERE crv_id = #{id} AND u_id = #{userId}
+    </delete>
+
+</mapper>
