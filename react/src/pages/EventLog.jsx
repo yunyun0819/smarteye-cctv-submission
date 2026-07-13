@@ -41,6 +41,31 @@ const severityFromLabel = (label) => {
 
 const PAGE_SIZE = 8
 
+/** 페이지가 많을 때 1 … 4 5 6 … N 형태로 축약 (0-based) */
+function getPageNumbers(current, total, delta = 2) {
+  if (total <= 0) return []
+  if (total === 1) return [0]
+
+  const range = []
+  for (let i = 0; i < total; i++) {
+    if (i === 0 || i === total - 1 || (i >= current - delta && i <= current + delta)) {
+      range.push(i)
+    }
+  }
+
+  const withDots = []
+  let prev
+  for (const i of range) {
+    if (prev !== undefined) {
+      if (i - prev === 2) withDots.push(prev + 1)
+      else if (i - prev !== 1) withDots.push('...')
+    }
+    withDots.push(i)
+    prev = i
+  }
+  return withDots
+}
+
 export default function EventLog() {
   // ── 목록 / 필터 / 페이지네이션 ──
   const [events, setEvents] = useState([])
@@ -348,22 +373,28 @@ export default function EventLog() {
           </tbody>
         </table>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-          <span style={{ fontSize: 11, color: '#94a3b8' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0 }}>
             {totalCount > 0 ? `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, totalCount)} / ${totalCount}건` : ''}
           </span>
-          <div style={{ display: 'flex', gap: 4 }}>
-            <button className="ptz-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
-              <ChevronLeft size={13} />
-            </button>
-            {Array.from({ length: totalPages }, (_, i) => (
-              <button key={i} className={`grid-btn ${page === i ? 'active' : ''}`}
-                onClick={() => setPage(i)} style={{ minWidth: 28 }}>{i + 1}</button>
-            ))}
-            <button className="ptz-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>
-              <ChevronRight size={13} />
-            </button>
-          </div>
+          {totalPages > 0 && (
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
+              <button className="ptz-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
+                <ChevronLeft size={13} />
+              </button>
+              {getPageNumbers(page, totalPages).map((p, i) => (
+                p === '...' ? (
+                  <span key={`dots-${i}`} style={{ minWidth: 20, textAlign: 'center', fontSize: 12, color: '#64748b', lineHeight: '28px' }}>…</span>
+                ) : (
+                  <button key={p} className={`grid-btn ${page === p ? 'active' : ''}`}
+                    onClick={() => setPage(p)} style={{ minWidth: 28 }}>{p + 1}</button>
+                )
+              ))}
+              <button className="ptz-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

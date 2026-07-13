@@ -2,8 +2,84 @@ import { useState, useEffect } from 'react'
 import {
   Car, Search, AlertTriangle, LogIn, LogOut,
   ShieldAlert, Plus, Trash2, Camera, BadgeCheck,
+  ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import { vehicleApi } from '../api'
+
+const PAGE_SIZE = 10
+
+/** 화면 너비에 따라 한 번에 보여줄 페이지 번호 버튼 개수를 계산 */
+function useMaxVisiblePages() {
+  const [maxVisible, setMaxVisible] = useState(() => calc(typeof window !== 'undefined' ? window.innerWidth : 1024))
+
+  function calc(width) {
+    if (width < 480) return 3
+    if (width < 768) return 5
+    if (width < 1024) return 7
+    return 10
+  }
+
+  useEffect(() => {
+    const onResize = () => setMaxVisible(calc(window.innerWidth))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  return maxVisible
+}
+
+/** 현재 페이지를 중심으로 화면에 들어갈 만큼만 페이지 번호를 잘라서 반환 */
+function getVisiblePageRange(page, totalPages, maxVisible) {
+  if (totalPages <= maxVisible) {
+    return { start: 0, end: totalPages - 1 }
+  }
+  let start = Math.max(0, page - Math.floor(maxVisible / 2))
+  let end = start + maxVisible - 1
+  if (end > totalPages - 1) {
+    end = totalPages - 1
+    start = end - maxVisible + 1
+  }
+  return { start, end }
+}
+
+/** 목록 하단 페이지네이션 컨트롤 — 총건수/현재범위 표시 + 이전/페이지번호/다음 */
+function Pagination({ page, setPage, totalPages, totalCount }) {
+  const maxVisible = useMaxVisiblePages()
+  if (totalCount === 0) return null
+  const { start, end } = getVisiblePageRange(page, totalPages, maxVisible)
+  const pageNumbers = Array.from({ length: end - start + 1 }, (_, i) => start + i)
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, flexWrap: 'wrap', gap: 6 }}>
+      <span style={{ fontSize: 11, color: '#94a3b8' }}>
+        {`${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, totalCount)} / ${totalCount}건`}
+      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap', overflow: 'hidden' }}>
+        <button className="ptz-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
+          <ChevronLeft size={13} />
+        </button>
+        {start > 0 && (
+          <>
+            <button className="grid-btn" onClick={() => setPage(0)} style={{ minWidth: 28 }}>1</button>
+            {start > 1 && <span style={{ color: '#94a3b8', fontSize: 11 }}>…</span>}
+          </>
+        )}
+        {pageNumbers.map(i => (
+          <button key={i} className={`grid-btn ${page === i ? 'active' : ''}`}
+            onClick={() => setPage(i)} style={{ minWidth: 28 }}>{i + 1}</button>
+        ))}
+        {end < totalPages - 1 && (
+          <>
+            {end < totalPages - 2 && <span style={{ color: '#94a3b8', fontSize: 11 }}>…</span>}
+            <button className="grid-btn" onClick={() => setPage(totalPages - 1)} style={{ minWidth: 28 }}>{totalPages}</button>
+          </>
+        )}
+        <button className="ptz-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>
+          <ChevronRight size={13} />
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export default function VehicleManagement() {
   const [vehicles, setVehicles] = useState([])
@@ -17,6 +93,11 @@ export default function VehicleManagement() {
   const [newRegPlate, setNewRegPlate] = useState('')
   const [newRegOwner, setNewRegOwner] = useState('')
   const [newRegMemo, setNewRegMemo] = useState('')
+
+  // 페이지네이션 — 탭/목록별로 각각 관리(10건씩)
+  const [logPage, setLogPage] = useState(0)
+  const [regularPage, setRegularPage] = useState(0)
+  const [blacklistPage, setBlacklistPage] = useState(0)
 
   useEffect(() => {
     vehicleApi.getAll().then(setVehicles)
@@ -36,11 +117,36 @@ export default function VehicleManagement() {
     return () => clearTimeout(timer)
   }, [search])
 
-  const filtered = searchResults !== null ? searchResults : vehicles
+  useEffect(() => { setLogPage(0) }, [search, searchResults])
 
-  const todayEntrance = vehicles.filter(v => v.status === 'entrance').length
-  const todayExit     = vehicles.filter(v => v.status === 'exit').length
-  const todayAlert    = vehicles.filter(v => v.status === 'alert').length
+  const filtered = searchResults !== null ? searchResults : vehicles
+  const logTotalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const logPaged = filtered.slice(logPage * PAGE_SIZE, logPage * PAGE_SIZE + PAGE_SIZE)
+
+  const regularTotalPages = Math.max(1, Math.ceil(regular.length / PAGE_SIZE))
+  const regularPaged = regular.slice(regularPage * PAGE_SIZE, regularPage * PAGE_SIZE + PAGE_SIZE)
+
+  const blacklistTotalPages = Math.max(1, Math.ceil(blacklist.length / PAGE_SIZE))
+  const blacklistPaged = blacklist.slice(blacklistPage * PAGE_SIZE, blacklistPage * PAGE_SIZE + PAGE_SIZE)
+
+  // 삭제 등으로 목록이 줄어 현재 페이지가 범위를 벗어나면 마지막 페이지로 보정
+  useEffect(() => {
+    setLogPage(p => Math.min(p, logTotalPages - 1))
+  }, [logTotalPages])
+  useEffect(() => {
+    setRegularPage(p => Math.min(p, regularTotalPages - 1))
+  }, [regularTotalPages])
+  useEffect(() => {
+    setBlacklistPage(p => Math.min(p, blacklistTotalPages - 1))
+  }, [blacklistTotalPages])
+
+  // KPI는 "금일" 기준이므로 status뿐 아니라 date(yyyy-MM-dd, 로컬 기준)도 오늘과 일치해야 함
+  const now = new Date()
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const todayVehicles = vehicles.filter(v => v.date === todayStr)
+  const todayEntrance = todayVehicles.filter(v => v.status === 'entrance').length
+  const todayExit     = todayVehicles.filter(v => v.status === 'exit').length
+  const todayAlert    = todayVehicles.filter(v => v.status === 'alert').length
 
   const handleAddBlacklist = () => {
     if (!newPlate.trim()) return
@@ -149,7 +255,7 @@ export default function VehicleManagement() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((v, i) => (
+              {logPaged.map((v, i) => (
                 <tr key={i}>
                   <td className="mono">{v.time}</td>
                   <td>
@@ -178,6 +284,7 @@ export default function VehicleManagement() {
               ))}
             </tbody>
           </table>
+          <Pagination page={logPage} setPage={setLogPage} totalPages={logTotalPages} totalCount={filtered.length} />
         </section>
       )}
 
@@ -221,7 +328,7 @@ export default function VehicleManagement() {
               </tr>
             </thead>
             <tbody>
-              {regular.map((r) => (
+              {regularPaged.map((r) => (
                 <tr key={r.id}>
                   <td className="plate" style={{ color: '#10b981' }}>{r.plate}</td>
                   <td style={{ color: '#e2e8f0', fontSize: 12 }}>{r.ownerName || '—'}</td>
@@ -240,6 +347,7 @@ export default function VehicleManagement() {
               )}
             </tbody>
           </table>
+          <Pagination page={regularPage} setPage={setRegularPage} totalPages={regularTotalPages} totalCount={regular.length} />
         </section>
       )}
 
@@ -279,7 +387,7 @@ export default function VehicleManagement() {
               </tr>
             </thead>
             <tbody>
-              {blacklist.map((b) => (
+              {blacklistPaged.map((b) => (
                 <tr key={b.id}>
                   <td className="plate" style={{ color: '#ef4444' }}>{b.plate}</td>
                   <td style={{ color: '#94a3b8', fontSize: 12 }}>{b.reason}</td>
@@ -302,6 +410,7 @@ export default function VehicleManagement() {
               )}
             </tbody>
           </table>
+          <Pagination page={blacklistPage} setPage={setBlacklistPage} totalPages={blacklistTotalPages} totalCount={blacklist.length} />
         </section>
       )}
     </div>

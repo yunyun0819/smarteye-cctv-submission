@@ -409,7 +409,7 @@ function CameraEditModal({ camera, onClose, onSave, user, cameras = [] }) {
   )
 }
 
-export default function Settings({ user, initialTab }) {
+export default function Settings({ user, initialTab, alertTabSignal }) {
   const [tab, setTab] = useState(initialTab || 'camera')
   const [cameras, setCameras] = useState([])
   const [users, setUsers] = useState([])
@@ -428,6 +428,13 @@ export default function Settings({ user, initialTab }) {
     })
     userApi.getAll().then(setUsers)
   }, [])
+
+  // Settings 페이지가 이미 마운트된 상태에서 알림 모달의 "알림 설정" 버튼으로 다시 진입할 때도
+  // (Pro/Enterprise는 사이드바에 알림 설정 단독 메뉴가 없어 이 탭으로 진입함) 탭이 전환되도록,
+  // 값 자체가 아니라 App.jsx가 클릭할 때마다 새로 발급하는 신호(nonce)에 반응한다
+  useEffect(() => {
+    if (alertTabSignal) setTab('alert')
+  }, [alertTabSignal])
 
   const handleCameraRegister = (data) => {
     cameraApi.add(data).then(newCam => {

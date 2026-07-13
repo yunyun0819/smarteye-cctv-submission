@@ -198,12 +198,19 @@ export default function Monitoring({ user, focusCameraId, onFocusCameraHandled }
 
   const maxLevel = user?.max_security_level ?? 99
 
+  // 카메라 목록/상태 폴링 (5초마다) — 백엔드 reconciler가 감지한 ERROR 등
+  // 상태 변화를 새로고침 없이 화면에 반영하기 위함
   useEffect(() => {
-    cameraApi.getAll().then(data => {
-      const accessible = data.filter(c => !c.security_level || c.security_level <= maxLevel)
-      setCameras(accessible)
-    })
-  }, [])
+    const poll = () => {
+      cameraApi.getAll().then(data => {
+        const accessible = data.filter(c => !c.security_level || c.security_level <= maxLevel)
+        setCameras(accessible)
+      }).catch(() => {})
+    }
+    poll()
+    const timer = setInterval(poll, 5000)
+    return () => clearInterval(timer)
+  }, [maxLevel])
 
   // 카메라 목록 로드 후 선택 카메라 결정: 마이페이지 등에서 특정 카메라 진입 요청(focusCameraId)이 있으면
   // 그 카메라를, 없으면 기존 선택을 유지하고 아직 아무 것도 선택 안 됐으면 첫 번째 카메라를 기본 선택

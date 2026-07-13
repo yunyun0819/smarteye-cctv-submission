@@ -13,7 +13,10 @@ const saveMockToken = (uid, user) => {
 }
 
 // ── 기업 계정 (2단계: 이메일+비밀번호 → 사원 번호) ──────────────
-// uid: 백엔드 DB users.u_id — 데모용 DB엔 실사용자 행이 u_id 1, 3뿐이라 편의상 3을 재사용
+// uid: 백엔드 DB users.u_id — 데모용 DB엔 카메라가 seed된 실사용자 행이 u_id 3뿐이라 재사용
+// (예전엔 Enterprise 데모가 uid:4를 썼는데 그 행이 실제로는 u_is_admin=1인 superadmin@smarteye.kr
+//  계정이라, Enterprise로 데모 로그인해도 QnA 등 "관리자 전용" 알림이 그대로 섞여 보이는 문제가 있었음.
+//  ADMIN_ACCOUNTS와 겹치지 않도록 Pro와 동일한 비관리자 행(uid:3)으로 통일)
 const COMPANY_ACCOUNTS = [
   {
     email: 'demo@company.com', password: 'demo1234', uid: 3,
@@ -25,7 +28,7 @@ const COMPANY_ACCOUNTS = [
     ],
   },
   {
-    email: 'admin@factory.kr', password: 'admin123', uid: 4,
+    email: 'admin@factory.kr', password: 'admin123', uid: 3,
     company: '한국 공장 관리', tier: 'Enterprise', cameras: -1, cameraUsed: 48,
     employees: [
       { id: 5, name: '이공장장', employeeId: 'FAC001', role: '관리자', max_security_level: 3 },

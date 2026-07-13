@@ -393,6 +393,13 @@ public class AdminController {
         return ResponseEntity.ok(new DataVO(result > 0, result > 0 ? "공지 수정 성공" : "공지 수정 실패", null));
     }
 
+    // PATCH /admin/notice/{no_id}/top — 상단 고정 전용(no_top만 변경, 다른 필드는 건드리지 않음)
+    @PatchMapping("/notice/{no_id}/top")
+    public ResponseEntity<DataVO> toggleNoticeTop(@PathVariable int no_id, @RequestParam boolean no_top) {
+        int result = adminService.toggleNoticeTop(no_id, no_top);
+        return ResponseEntity.ok(new DataVO(result > 0, result > 0 ? "상단 고정 설정 성공" : "상단 고정 설정 실패", null));
+    }
+
     // DELETE /admin/notice/{no_id}
     @DeleteMapping("/notice/{no_id}")
     public ResponseEntity<DataVO> deleteNotice(@PathVariable int no_id) {

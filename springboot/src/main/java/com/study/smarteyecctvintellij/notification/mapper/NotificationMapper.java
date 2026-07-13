@@ -44,6 +44,10 @@ public interface NotificationMapper {
     // 안읽은 알림 개수 조회
     int countUnread(Long userId);
 
+    // 관리자 전용 - 안읽은 알림 개수 중 지정한 타입(NEW_QNA_INQUIRY 등 adminOnly 타입)만 집계
+    // (관리자 계정이 카메라 소유자도 겸하고 있을 때 감지 알림까지 배지 수에 섞이지 않도록)
+    int countUnreadByTypes(@Param("userId") Long userId, @Param("types") java.util.List<String> types);
+
     // 지도 "이벤트 위치 표시" 전용 - 안읽음 우선이 아닌 순수 최신순, 카메라가 연결된 것만 (좌표 매핑 불가한 항목 제외)
     // since 이후 발생한 것만 대상으로 해서, 알림이 뜸한 계정에서 며칠 지난 이벤트가 계속 지도에 표시되는 것을 방지
     List<NotificationVO> selectRecentWithCameraByUserId(@Param("userId") Long userId, @Param("limit") int limit,

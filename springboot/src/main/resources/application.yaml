@@ -58,3 +58,7 @@ eventlog:
 notification:
   dedup:
     window-seconds: ${NOTIFICATION_DEDUP_WINDOW_SECONDS:30}
+
+logging:
+  level:
+    com.study.smarteyecctvintellij.notification.service.EventSeverityNotificationService: WARN

@@ -71,5 +71,6 @@ public interface AdminService {
     int addNotice(NoticeVO novo);
     int saveNotice(NoticeVO novo);
     int updateNotice(NoticeVO novo);
+    int toggleNoticeTop(int no_id, boolean no_top);
     int deleteNotice(int no_id);
 }

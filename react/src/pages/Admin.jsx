@@ -329,9 +329,9 @@ function mapAdminFromApi(u) {
 }
 
 // ── Helper Components ──────────────────────────────────────────
-function Th({ children }) {
+function Th({ children, onClick }) {
   return (
-    <th style={{ padding: '7px 10px', textAlign: 'left', fontSize: 10, color: '#e2e8f0', fontWeight: 700, borderBottom: '1px solid #1e2d3d', letterSpacing: 0.8, textTransform: 'uppercase', background: 'rgba(0,0,0,0.25)', whiteSpace: 'nowrap' }}>
+    <th onClick={onClick} style={{ padding: '7px 10px', textAlign: 'left', fontSize: 10, color: '#e2e8f0', fontWeight: 700, borderBottom: '1px solid #1e2d3d', letterSpacing: 0.8, textTransform: 'uppercase', background: 'rgba(0,0,0,0.25)', whiteSpace: 'nowrap', cursor: onClick ? 'pointer' : 'default', userSelect: onClick ? 'none' : 'auto' }}>
       {children}
     </th>
   )
@@ -467,9 +467,8 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
   }
   useEffect(() => { loadTerms() }, [])
 
-  // 사용자 목록 — 개인 상세 / 기업 상세
+  // 사용자 목록 — 개인 상세 (기업 상세는 회사 관리 탭의 companyDetailName 뷰로 통합)
   const [selectedUserDetail, setSelectedUserDetail]       = useState(null)
-  const [selectedCompanyDetail, setSelectedCompanyDetail] = useState(null)
 
   // Q&A 관리
   const [qnaList, setQnaList]         = useState([])
@@ -565,6 +564,15 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
   const [userSearch, setUserSearch]         = useState('')
   const [roleFilter, setRoleFilter]         = useState('전체')
   const [companyFilter, setCompanyFilter]   = useState('전체')
+  // 사용자 목록 정렬: key(id/name/email) + dir(asc/desc) — 헤더 클릭 1회째 오름차순, 2회째 내림차순, 3회째 해제(기본 u_id 정렬로 복귀)
+  const [userSort, setUserSort]             = useState({ key: null, dir: null })
+  const toggleUserSort = (key) => {
+    setUserSort(prev => {
+      if (prev.key !== key) return { key, dir: 'asc' }
+      if (prev.dir === 'asc') return { key, dir: 'desc' }
+      return { key: null, dir: null }
+    })
+  }
   const [companySearch, setCompanySearch]   = useState('')
   const [showAddUser, setShowAddUser]       = useState(false)
   const [addingUser, setAddingUser]         = useState(false) // 추가 요청 진행 중 — 중복 클릭 방지
@@ -657,8 +665,9 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
   }
   useEffect(() => { loadLoginHistory() }, [])
 
-  // Audit log tab
-  const [auditTargetFilter, setAuditTargetFilter] = useState('전체')
+  // Audit log tab — 날짜별 / 타입별 필터
+  const [auditDateFilter, setAuditDateFilter] = useState('전체')
+  const [auditTypeFilter, setAuditTypeFilter] = useState('전체')
 
   const loadAuditLog = () => {
     adminApi.getAuditLog()
@@ -705,10 +714,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
       if (noticeUnsaved) setNoticeView('list')
     }
     // 소주제 클릭 시 해당 탭의 초기 화면으로 이동 (필터도 초기화)
-    if (key === 'users')     { setSelectedCompanyDetail(null); setSelectedUserDetail(null); setUserSearch(''); setRoleFilter('전체'); setCompanyFilter('전체') }
+    if (key === 'users')     { setSelectedUserDetail(null); setUserSearch(''); setRoleFilter('전체'); setCompanyFilter('전체') }
     if (key === 'companies') { setCompanyDetailName(null); setCompanyPopup(null) }
     if (key === 'history')   { setHistoryFilter('전체') }
-    if (key === 'audit')     { setAuditTargetFilter('전체') }
+    if (key === 'audit')     { setAuditDateFilter('전체'); setAuditTypeFilter('전체') }
     if (key === 'qna')       { setSelectedQna(null); setQnaAnswerDraft(''); setQnaResultType('answered'); setAiDraft(null); setAiDraftError(''); setUseAiDraft(false) }
     if (key === 'notice')    setNoticeView('list')
     if (key === 'terms')     { setSelectedTermId(null); setEditingTerm(false); setTermDraft(null) }
@@ -716,21 +725,65 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
     setTab(key)
   }
 
+  const REFERENCE_NOW = new Date('2026-06-05')
   const lockedCount   = users.filter(u => u.locked).length
   const inactiveCount = users.filter(u => {
-    const diff = (new Date('2026-06-05') - new Date(u.lastLogin.replace(' ', 'T'))) / 86400000
+    const diff = (REFERENCE_NOW - new Date(u.lastLogin.replace(' ', 'T'))) / 86400000
+    return diff > 7
+  }).length
+
+  // 회사 관리 KPI
+  const companyLockedCount = companies.filter(c => c.cmp_status === 'SUSPENDED').length
+
+  // 로그인 이력 KPI
+  const pad2 = n => String(n).padStart(2, '0')
+  const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+  const historyTodayCount   = loginHistory.filter(h => (h.lh_created_at || '').slice(0, 10) === todayStr).length
+  const historySuccessCount = loginHistory.filter(h => h.lh_status === 'SUCCESS').length
+
+  // 이용 약관 KPI
+  const termsUnpublishedCount = terms.filter(t => !t.t_upload).length
+  const termsRequiredCount    = terms.filter(t => !!t.t_req).length
+
+  // Q&A KPI
+  const qnaPendingCount = qnaList.filter(q => q.qa_result !== 'answered' && q.qa_result !== 'rejected').length
+
+  // 공지/메세지 KPI
+  const noticeOnlyList        = notices.filter(n => (n.no_type || '공지') === '공지')
+  const noticeDraftCount      = noticeOnlyList.filter(n => !n.no_upload).length
+  const messageCount          = notices.filter(n => n.no_type === '메세지').length
+
+  // 관리자 계정 KPI
+  const adminActiveCount = admins.filter(a => a.status === 'ACTIVE').length
+  const adminInactiveCount = admins.filter(a => {
+    const diff = (REFERENCE_NOW - new Date((a.lastLogin || '').replace(' ', 'T'))) / 86400000
     return diff > 7
   }).length
 
   const uniqueCompanies = ['전체', ...new Set(users.map(u => u.company))]
 
-  const filteredUsers = users.filter(u => {
-    const q = userSearch.toLowerCase()
-    const matchQ = !q || u.name.includes(q) || u.email.toLowerCase().includes(q)
-    const matchR = roleFilter === '전체' || u.role === roleFilter
-    const matchC = companyFilter === '전체' || u.company === companyFilter
-    return matchQ && matchR && matchC
-  })
+  const filteredUsers = users
+    .filter(u => {
+      const q = userSearch.toLowerCase()
+      const matchQ = !q || u.name.includes(q) || u.email.toLowerCase().includes(q)
+      const matchR = roleFilter === '전체' || u.role === roleFilter
+      const matchC = companyFilter === '전체' || u.company === companyFilter
+      return matchQ && matchR && matchC
+    })
+    .sort((a, b) => {
+      // 탈퇴됨은 정렬 기준과 무관하게 항상 맨 아래
+      const wa = a.status === 'WITHDRAWN' ? 1 : 0
+      const wb = b.status === 'WITHDRAWN' ? 1 : 0
+      if (wa !== wb) return wa - wb
+      if (!userSort.key) return a.id - b.id // 기본: u_id 정렬
+      const dir = userSort.dir === 'desc' ? -1 : 1
+      let av = a[userSort.key]
+      let bv = b[userSort.key]
+      if (typeof av === 'string') { av = av.toLowerCase(); bv = (bv || '').toLowerCase() }
+      if (av < bv) return -1 * dir
+      if (av > bv) return 1 * dir
+      return a.id - b.id
+    })
 
   const filteredCompanies = companies
     .filter(c => c.cmp_name.toLowerCase().includes(companySearch.toLowerCase()))
@@ -1253,6 +1306,15 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
   // ── 공지/메세지 전송 ──
   // 공지: 대상 지정 불가(전체 고정) / 메세지: 대상(전체·기업·개인) 지정 가능, 대상별로 DB에 각각 저장
   const startWriteNotice = () => { setEditingNoticeId(null); setNoticeForm({ title: '', type: '공지', target: '전체', targetTags: [], content: '' }); setNoticeView('write') }
+  // 초안의 no_name/u_email을 태그 키(이메일)로 복원 — 기업: 회사명 → cmp_email 매핑, 개인: 저장된 수신 이메일 그대로
+  const restoreDraftTags = (n) => {
+    const split = (s) => (s ? s.split(',').map(v => v.trim()).filter(Boolean) : [])
+    if (n.no_target === '기업') {
+      return [...new Set(split(n.no_name).map(name => companies.find(c => c.cmp_name === name)?.cmp_email).filter(Boolean))]
+    }
+    if (n.no_target === '개인') return [...new Set(split(n.u_email))]
+    return []
+  }
   const openNoticeDraft = (n) => {
     // 메세지는 저장(메일 전송) 후에는 수정할 수 없음
     if (n.no_type === '메세지' && !!n.no_upload) {
@@ -1264,7 +1326,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
       title:       n.no_title   || '',
       type:        n.no_type    || '공지',
       target:      n.no_target  || '전체',
-      targetTags:  n.no_name    ? n.no_name.split(',').map(e => e.trim()).filter(Boolean) : [],
+      targetTags:  restoreDraftTags(n),
       content:     n.no_context || '',
     })
     setNoticeView('write')
@@ -1273,22 +1335,26 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
   const changeNoticeType = (type) => {
     setNoticeForm(p => ({ ...p, type, target: '전체', targetTags: [] }))
   }
-  // 메세지 대상 태그를 이름(no_name)/실제 이메일(u_email) 쌍으로 변환
-  // 개인: 태그(사용자 이름) 그대로 1건 / 기업: 태그(회사명)에 속한 관리자(role === '관리자', 화면 표시 기준 — u.role은 mapUserFromApi에서 이미 한글로 변환됨) 각각에게 1건씩 fan-out
-  //       (no_name은 회사명 그대로 유지, u_email만 관리자별로 달라짐)
+  // 메세지 대상 태그(이메일 키)를 이름(no_name)/실제 이메일(u_email) 쌍으로 변환 — 탈퇴(WITHDRAWN) 계정은 수신 대상에서 제외
+  // 태그 키는 동명이인/동명 회사 구분을 위해 이름이 아니라 이메일(개인: u_email, 기업: cmp_email)을 사용
+  // 개인: 본인 1건 / 기업: 해당 회사 소속 관리자(role === '관리자', 화면 표시 기준 — u.role은 mapUserFromApi에서 이미 한글로 변환됨) 중
+  //       탈퇴하지 않은 계정 각각에게 1건씩 fan-out (no_name은 회사명 그대로 유지, u_email만 관리자별로 달라짐)
   const resolveTargets = (target, tags) => {
     if (target === '기업') {
-      return tags.flatMap(name => {
-        const cmp = companies.find(c => c.cmp_name === name)
+      return tags.flatMap(cmpEmail => {
+        const cmp = companies.find(c => c.cmp_email === cmpEmail)
         if (!cmp) return []
         return users
-          .filter(u => u.companyId === cmp.cmp_id && u.role === '관리자')
-          .map(u => ({ no_name: name, u_email: u.email }))
+          .filter(u => u.companyId === cmp.cmp_id && u.role === '관리자' && u.status !== 'WITHDRAWN')
+          .map(u => ({ no_name: cmp.cmp_name, u_email: u.email }))
       }).filter(t => t.u_email)
     }
     return tags
-      .map(name => ({ no_name: name, u_email: users.find(u => u.name === name)?.email }))
-      .filter(t => t.u_email)
+      .map(email => {
+        const u = users.find(x => x.email === email && x.status !== 'WITHDRAWN')
+        return u ? { no_name: u.name, u_email: u.email } : null
+      })
+      .filter(Boolean)
   }
   // 임시저장(no_upload=0 고정): 신규 글은 INSERT(addNotice), 기존 글 재저장은 UPDATE(saveNotice)
   const saveNoticeDraft = () => {
@@ -1374,15 +1440,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
         showApiToast({ success: false, message: '공지 삭제 중 오류가 발생했습니다.', data: null })
       })
   }
-  // 공지 상단 고정 토글(공지 타입 한정) — no_top만 반전, 나머지 필드/게시 상태는 그대로 유지
+  // 공지 상단 고정 토글(공지 타입 한정) — no_top만 반전. 전용 API를 써서 no_editreg 등 다른 필드는 건드리지 않음(목록의 '*수정됨' 오표시 방지)
   const toggleNoticeTop = (n) => {
-    const payload = {
-      no_id: n.no_id, no_title: n.no_title, no_type: n.no_type, no_target: n.no_target,
-      no_name: n.no_name, u_email: n.u_email, no_context: n.no_context,
-      no_chk: !!n.no_chk, no_top: !n.no_top,
-    }
-    const req = !!n.no_upload ? adminApi.updateNotice(payload) : adminApi.saveNotice(payload)
-    req.then(res => {
+    adminApi.toggleNoticeTop(n.no_id, !n.no_top)
+      .then(res => {
         showApiToast(res)
         if (res.success) loadNotices()
         setConfirmNoticeTop(null)
@@ -1417,11 +1478,55 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
     modal:    { background: '#0f1923', border: '1px solid #1e2d3d', borderRadius: 16, padding: 24, width: '100%', maxWidth: 440, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 },
   }
 
-  const KPI = [
-    { label: '전체 사용자',  value: users.length,        color: '#00d4ff', Icon: Users    },
-    { label: '잠금 계정',    value: `${lockedCount}개`,  color: '#ef4444', Icon: Lock     },
-    { label: '7일 미접속',  value: `${inactiveCount}명`, color: '#f59e0b', Icon: Clock    },
-  ]
+  // 상단 KPI 카드 — 탭별로 다른 지표 표시
+  const KPI = (() => {
+    switch (tab) {
+      case 'companies':
+        return [
+          { label: '회사 수',        value: `${companies.length}개`,    color: '#8b5cf6', Icon: Building2 },
+          { label: '잠금 회사 계정', value: `${companyLockedCount}개`,  color: '#ef4444', Icon: Lock       },
+        ]
+      case 'history':
+        return [
+          { label: '이력 갯수',        value: `${loginHistory.length}건`, color: '#00d4ff', Icon: Clock       },
+          { label: '오늘 로그인 횟수', value: `${historyTodayCount}회`,   color: '#8b5cf6', Icon: Activity    },
+          { label: '총 로그인 성공',   value: `${historySuccessCount}건`, color: '#10b981', Icon: CheckCircle },
+        ]
+      case 'audit':
+        return [
+          { label: '총 감사로그 갯수', value: `${auditLog.length}건`, color: '#f59e0b', Icon: Activity },
+        ]
+      case 'terms':
+        return [
+          { label: '약관 갯수',   value: `${terms.length}개`,          color: '#00d4ff', Icon: FileText      },
+          { label: '미개시 약관', value: `${termsUnpublishedCount}개`, color: '#94a3b8', Icon: XCircle       },
+          { label: '필수 약관',   value: `${termsRequiredCount}개`,    color: '#ef4444', Icon: AlertTriangle },
+        ]
+      case 'qna':
+        return [
+          { label: '총 QnA',   value: `${qnaList.length}건`,  color: '#00d4ff', Icon: MessageCircle },
+          { label: '답변 대기', value: `${qnaPendingCount}건`, color: '#f59e0b', Icon: Clock          },
+        ]
+      case 'notice':
+        return [
+          { label: '총 공지',       value: `${noticeOnlyList.length}건`, color: '#00d4ff', Icon: Megaphone },
+          { label: '임시저장 공지', value: `${noticeDraftCount}건`,      color: '#94a3b8', Icon: FileText  },
+          { label: '총 메세지',     value: `${messageCount}건`,          color: '#8b5cf6', Icon: Mail      },
+        ]
+      case 'admins':
+        return [
+          { label: '총 관리자 계정',     value: `${admins.length}명`,       color: '#ef4444', Icon: ShieldAlert  },
+          { label: '활성화된 관리자',    value: `${adminActiveCount}명`,    color: '#10b981', Icon: CheckCircle  },
+          { label: '7일 미접속 관리자',  value: `${adminInactiveCount}명`,  color: '#f59e0b', Icon: Clock        },
+        ]
+      default:
+        return [
+          { label: '전체 사용자', value: users.length,        color: '#00d4ff', Icon: Users },
+          { label: '잠금 계정',   value: `${lockedCount}개`,  color: '#ef4444', Icon: Lock  },
+          { label: '7일 미접속', value: `${inactiveCount}명`, color: '#f59e0b', Icon: Clock },
+        ]
+    }
+  })()
 
   // 허용된 탭만 포함된 그룹 목록
   const visibleGroups = SIDEBAR_GROUPS.map(g => ({
@@ -1501,6 +1606,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
         liveNotifs={liveNotifs}
         showCategories={false}
         showSettingsButton={false}
+        showDetail={false}
         onNavigateList={() => setShowNotifList(true)}
       />
 
@@ -1615,56 +1721,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
           </div>
 
           {/* ════ 탭: 사용자 목록 ════ */}
-          {tab === 'users' && selectedCompanyDetail && (() => {
-            const companyUsers = users.filter(u => u.company === selectedCompanyDetail)
-            const onlineCnt = companyUsers.filter(u => u.status === 'online').length
-            return (
-              <Card title={`기업 상세 — ${selectedCompanyDetail}`} icon={Building2} iconColor="#8b5cf6"
-                action={
-                  <button style={{ ...S.btn, background: 'transparent', borderColor: '#1e2d3d', color: '#ffffff' }} onClick={() => setSelectedCompanyDetail(null)}>
-                    <ArrowLeft size={12} /> 목록으로
-                  </button>
-                }
-              >
-                <div style={S.kpiGrid}>
-                  <div style={{ background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: 10, padding: '12px 14px' }}>
-                    <div style={{ fontSize: 20, fontWeight: 700, color: '#8b5cf6', fontFamily: 'Rajdhani' }}>{companyUsers.length}명</div>
-                    <div style={{ fontSize: 10, color: '#e2e8f0', marginTop: 2 }}>소속 사용자</div>
-                  </div>
-                  <div style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 10, padding: '12px 14px' }}>
-                    <div style={{ fontSize: 20, fontWeight: 700, color: '#10b981', fontFamily: 'Rajdhani' }}>{onlineCnt}명</div>
-                    <div style={{ fontSize: 10, color: '#e2e8f0', marginTop: 2 }}>현재 온라인</div>
-                  </div>
-                </div>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={S.table}>
-                    <thead>
-                      <tr><Th>이름</Th><Th>이메일</Th><Th>역할</Th><Th>플랜</Th><Th>상태</Th><Th>마지막 로그인</Th></tr>
-                    </thead>
-                    <tbody>
-                      {companyUsers.map(u => (
-                        <tr key={u.id}>
-                          <Td style={{ color: '#ffffff', fontWeight: 500 }}>{u.name}</Td>
-                          <Td style={{ color: '#e2e8f0', fontSize: 11 }}>{u.email}</Td>
-                          <Td><RoleBadge role={u.role} /></Td>
-                          <Td><TierBadge tier={u.tier} /></Td>
-                          <Td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: u.status === 'online' ? '#10b981' : '#e2e8f0' }}>
-                              <div style={{ width: 5, height: 5, borderRadius: '50%', background: u.status === 'online' ? '#10b981' : '#e2e8f0' }} />
-                              {u.status === 'online' ? '온라인' : '오프라인'}
-                            </div>
-                          </Td>
-                          <Td style={{ fontSize: 10, color: '#e2e8f0', whiteSpace: 'nowrap' }}>{u.lastLogin}</Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            )
-          })()}
-
-          {tab === 'users' && !selectedCompanyDetail && (
+          {tab === 'users' && (
             <Card title="사용자 목록" icon={Users}
               action={
                 <button style={S.btn} onClick={() => { setNewUser({ name: '', email: '', password: '', role: '뷰어', tier: 'Basic', company: '개인', companyId: '', isPersonal: true, companyLocked: false, emailChecked: false, employeeNo: '', employeeNoChecked: false }); setShowAddUser(true) }}>
@@ -1717,7 +1774,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                 <table style={S.table}>
                   <thead>
                     <tr>
-                      <Th>#</Th><Th>이름</Th><Th>이메일</Th><Th>회사(클릭시 상세보기/카메라 보기)</Th><Th>역할</Th><Th>플랜</Th>
+                      <Th onClick={() => toggleUserSort('id')}>No{userSort.key === 'id' ? (userSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</Th>
+                      <Th onClick={() => toggleUserSort('name')}>이름{userSort.key === 'name' ? (userSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</Th>
+                      <Th onClick={() => toggleUserSort('email')}>이메일{userSort.key === 'email' ? (userSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</Th>
+                      <Th>회사(클릭시 상세보기/카메라 보기)</Th><Th>역할</Th><Th>플랜</Th>
                       <Th>마지막 로그인</Th><Th>상태</Th><Th>잠금</Th><Th>관리</Th>
                     </tr>
                   </thead>
@@ -1992,9 +2052,13 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                       style={{ ...S.btn, justifyContent: 'center', padding: '10px 0', fontSize: 13 }}
                       onClick={() => {
                         setCompanyPopup(null)
-                        if (companyPopup.isPersonal) setSelectedUserDetail(companyPopup.userId)
-                        else if (companyPopup.fromCompanies) setCompanyDetailName(companyPopup.companyName)
-                        else setSelectedCompanyDetail(companyPopup.companyName)
+                        if (companyPopup.isPersonal) {
+                          setSelectedUserDetail(companyPopup.userId)
+                        } else {
+                          // 회사 상세보기는 회사 관리 탭의 상세 화면 하나로 통합
+                          setCompanyDetailName(companyPopup.companyName)
+                          setTab('companies')
+                        }
                       }}
                     >
                       <Users size={13} /> 정보 보기
@@ -2243,23 +2307,40 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
 
           {/* ════ 탭: 감사 로그 ════ */}
           {tab === 'audit' && (() => {
-            const auditTargets = ['전체', ...new Set(auditLog.map(l => l.al_target))]
-            const filteredAudit = auditTargetFilter === '전체'
-              ? auditLog
-              : auditLog.filter(l => l.al_target === auditTargetFilter)
+            const auditDates = ['전체', ...new Set(auditLog.map(l => (l.al_reg || '').slice(0, 10)).filter(Boolean))].sort((a, b) => a === '전체' ? -1 : b === '전체' ? 1 : b.localeCompare(a))
+            const auditTypes = ['전체', ...new Set(auditLog.map(l => l.al_type))]
+            const filteredAudit = auditLog.filter(l =>
+              (auditDateFilter === '전체' || (l.al_reg || '').slice(0, 10) === auditDateFilter) &&
+              (auditTypeFilter === '전체' || l.al_type === auditTypeFilter)
+            )
             return (
               <Card title="감사 로그 (Audit Log)" icon={Activity} iconColor="#f59e0b">
-                {/* 대상 필터 */}
+                {/* 날짜 필터 */}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, color: '#e2e8f0', marginRight: 2 }}>대상</span>
-                  {auditTargets.map(t => (
+                  <span style={{ fontSize: 11, color: '#e2e8f0', marginRight: 2 }}>날짜</span>
+                  {auditDates.map(d => (
+                    <button key={d}
+                      style={{ fontSize: 11, padding: '4px 12px', borderRadius: 20, cursor: 'pointer', transition: 'all 0.12s',
+                        background: auditDateFilter === d ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.03)',
+                        border: `1px solid ${auditDateFilter === d ? 'rgba(245,158,11,0.4)' : '#1e2d3d'}`,
+                        color: auditDateFilter === d ? '#f59e0b' : '#ffffff',
+                        fontWeight: auditDateFilter === d ? 600 : 400 }}
+                      onClick={() => setAuditDateFilter(d)}>
+                      {d}
+                    </button>
+                  ))}
+                </div>
+                {/* 타입 필터 */}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, color: '#e2e8f0', marginRight: 2 }}>타입</span>
+                  {auditTypes.map(t => (
                     <button key={t}
                       style={{ fontSize: 11, padding: '4px 12px', borderRadius: 20, cursor: 'pointer', transition: 'all 0.12s',
-                        background: auditTargetFilter === t ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.03)',
-                        border: `1px solid ${auditTargetFilter === t ? 'rgba(245,158,11,0.4)' : '#1e2d3d'}`,
-                        color: auditTargetFilter === t ? '#f59e0b' : '#ffffff',
-                        fontWeight: auditTargetFilter === t ? 600 : 400 }}
-                      onClick={() => setAuditTargetFilter(t)}>
+                        background: auditTypeFilter === t ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.03)',
+                        border: `1px solid ${auditTypeFilter === t ? 'rgba(245,158,11,0.4)' : '#1e2d3d'}`,
+                        color: auditTypeFilter === t ? '#f59e0b' : '#ffffff',
+                        fontWeight: auditTypeFilter === t ? 600 : 400 }}
+                      onClick={() => setAuditTypeFilter(t)}>
                       {t}
                     </button>
                   ))}
@@ -2288,7 +2369,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                         )
                       })}
                       {filteredAudit.length === 0 && (
-                        <tr><td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: '#e2e8f0', fontSize: 12 }}>해당 대상의 감사 로그가 없습니다.</td></tr>
+                        <tr><td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: '#e2e8f0', fontSize: 12 }}>조건에 맞는 감사 로그가 없습니다.</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -2342,7 +2423,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                 <div style={S.kpiGrid}>
                   {[
                     { label: '플랜',     value: c ? getCompanyPlan(c.cmp_id) : '—', color: '#8b5cf6' },
-                    { label: '소속 인원', value: `${companyUsers.length}명`,  color: '#00d4ff' },
+                    { label: '소속 인원', value: `${companyUsers.filter(u => u.status !== 'WITHDRAWN').length}명`,  color: '#00d4ff' }, // 탈퇴 제외(활성+잠금)
                     { label: '활성 계정', value: `${companyUsers.filter(u => u.status === 'ACTIVE').length}명`, color: '#10b981' },
                     { label: '잠금 계정', value: `${companyUsers.filter(u => u.locked).length}개`, color: '#ef4444' },
                   ].map(k => (
@@ -2467,7 +2548,7 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                           <Td>
                             <span
                               style={{ color: '#8b5cf6', fontWeight: 600, cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'rgba(139,92,246,0.4)' }}
-                              onClick={() => setCompanyPopup({ fromCompanies: true, companyName: c.cmp_name, userName: c.cmp_name, isPersonal: false })}
+                              onClick={() => setCompanyPopup({ companyName: c.cmp_name, userName: c.cmp_name, isPersonal: false })}
                               title="클릭하여 상세 보기"
                             >
                               {c.cmp_name}
@@ -2979,7 +3060,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                     <tr><Th>이름</Th><Th>이메일</Th><Th>마지막 로그인</Th><Th>상태</Th><Th>삭제</Th></tr>
                   </thead>
                   <tbody>
-                    {admins.map(a => (
+                    {admins
+                      .slice()
+                      .sort((a, b) => (a.status === 'WITHDRAWN' ? 1 : 0) - (b.status === 'WITHDRAWN' ? 1 : 0))
+                      .map(a => (
                       <tr key={a.id}>
                         <Td style={{ color: '#ffffff', fontWeight: 600 }}>{a.name}</Td>
                         <Td style={{ color: '#e2e8f0', fontSize: 11 }}>{a.email}</Td>
@@ -3078,7 +3162,15 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                     <tr><Th>제목</Th><Th>작성자</Th><Th>작성일</Th><Th>상태</Th></tr>
                   </thead>
                   <tbody>
-                    {qnaList.map(q => (
+                    {qnaList
+                      .slice()
+                      .sort((a, b) => {
+                        // 답변대기가 항상 위, 그 다음 답변완료/반려 — 각 그룹 내에서는 qa_id 내림차순(최신순)
+                        const tier = q => (q.qa_result === 'answered' || q.qa_result === 'rejected') ? 1 : 0
+                        const diff = tier(a) - tier(b)
+                        return diff !== 0 ? diff : b.qa_id - a.qa_id
+                      })
+                      .map(q => (
                       <tr key={q.qa_id} style={{ cursor: 'pointer' }} onClick={() => openQna(q.qa_id)}>
                         <Td style={{ color: '#ffffff', fontWeight: 500 }}>{q.qa_title}</Td>
                         <Td style={{ color: '#e2e8f0', fontSize: 11 }}>{q.u_email}</Td>
@@ -3320,10 +3412,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                       ['대상 이메일', n.u_email || '—'],
                       ['제목', n.no_title],
                       ['상태', isPublished ? (n.no_type === '메세지' ? '전송됨' : '업로드') : '임시저장'],
-                      ['상단 고정', n.no_type === '메세지' ? '—' : (!!n.no_top ? 'Y' : 'N')],
+                      ...(n.no_type === '메세지' ? [] : [['상단 고정', !!n.no_top ? 'Y' : 'N']]),
                       ['작성일', n.no_reg || '—'],
                       ['최초 게시일', n.no_upreg || '—'],
-                      ['수정일', n.no_editreg || '—'],
+                      ...(n.no_type === '메세지' ? [] : [['수정일', n.no_editreg || '—']]),
                     ].map(([label, value]) => (
                       <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #1e2d3d' }}>
                         <span style={{ color: '#e2e8f0' }}>{label}</span>
@@ -3350,9 +3442,10 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
           })()}
 
           {tab === 'notice' && noticeView === 'write' && (() => {
+            // 태그 후보 — 키는 이메일(동명이인 구분), 라벨은 이름. 개인은 탈퇴(WITHDRAWN) 계정 제외, 호버 시 이메일 툴팁 표시
             const tagPool = noticeForm.target === '기업'
-              ? companies.map(c => c.cmp_name)
-              : users.map(u => u.name)
+              ? companies.map(c => ({ key: c.cmp_email, label: c.cmp_name }))
+              : users.filter(u => u.status !== 'WITHDRAWN').map(u => ({ key: u.email, label: u.name }))
             const isPublished = !!notices.find(n => n.no_id === editingNoticeId)?.no_upload
             const isEditing = !!editingNoticeId // 수정 시에는 타입/제목/대상 변경 불가, 내용만 수정 가능
             return (
@@ -3404,15 +3497,15 @@ export default function Admin({ user, onLogout, liveNotifs = [] }) {
                       {noticeForm.target === '전체' ? (
                         <span style={{ fontSize: 11, color: '#e2e8f0' }}>전체 선택 시 태그 선택 불필요</span>
                       ) : (
-                        tagPool.map(tag => {
-                          const sel = noticeForm.targetTags.includes(tag)
+                        tagPool.map(({ key, label }) => {
+                          const sel = noticeForm.targetTags.includes(key)
                           return (
-                            <button key={tag} disabled={isEditing} onClick={() => toggleNoticeTag(tag)}
+                            <button key={key} title={key} disabled={isEditing} onClick={() => toggleNoticeTag(key)}
                               style={{ fontSize: 11, padding: '3px 10px', borderRadius: 20, cursor: isEditing ? 'not-allowed' : 'pointer', transition: 'all 0.12s',
                                 background: sel ? 'rgba(0,212,255,0.15)' : 'rgba(255,255,255,0.04)',
                                 border: `1px solid ${sel ? 'rgba(0,212,255,0.45)' : '#1e2d3d'}`,
                                 color: sel ? '#00d4ff' : '#cbd5e1', fontWeight: sel ? 600 : 400 }}>
-                              {tag}
+                              {label}
                             </button>
                           )
                         })

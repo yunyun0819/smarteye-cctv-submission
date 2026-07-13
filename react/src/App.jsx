@@ -69,6 +69,7 @@ export default function App() {
   const [user, setUser]           = useState(null)
   const [cameras, setCameras]     = useState([])
   const [activeKey, setActiveKey] = useState(NAV_ITEMS[0].key)
+  const [settingsAlertTabSignal, setSettingsAlertTabSignal] = useState(0)
   const [showMyPage, setShowMyPage] = useState(false)
   const [showNotifList, setShowNotifList] = useState(false)
   const [showNoticeBoard, setShowNoticeBoard] = useState(false)
@@ -128,8 +129,11 @@ export default function App() {
               next[idx] = notif
               return next
             }
-            // 신규 알림일 때만 배지 카운트 증가
-            setUnreadCount(c => c + 1)
+            // 신규 알림일 때만 배지 카운트 증가 - duplicateCount>1이면 새로고침 전에 받았던
+            // 알림의 dedup 재전송이라(서버 안읽음 집계에 이미 포함) 목록에만 넣고 배지는 올리지 않음
+            if (!(notif.duplicateCount > 1)) {
+              setUnreadCount(c => c + 1)
+            }
             return [notif, ...prev]
           })
         } catch {
@@ -260,9 +264,18 @@ export default function App() {
     setShowUserMenu(false)
   }
 
-  // 알림 모달 → 알림 설정 페이지로 이동 (Basic 등급도 접근 가능한 사이드바 전용 메뉴)
+  // 알림 모달 → 알림 설정으로 이동. Basic은 사이드바 전용 "알림 설정" 메뉴로, Pro/Enterprise는
+  // 그 메뉴가 사이드바에 없고(NAV_ITEMS[notificationSettings].visible이 Pro 이상을 걸러냄) "시스템 설정 >
+  // 알림 설정" 탭으로 대신 제공되므로 'notificationSettings' 키로 보내면 effectiveItem이 못 찾아
+  // 조용히 대시보드로 떨어지는 문제가 있었다 - 티어에 따라 목적지를 분기한다.
   const handleNavigateSettings = () => {
-    setActiveKey('notificationSettings')
+    const hasStandaloneNotifSettings = visibleNavItems.some(i => i.key === 'notificationSettings')
+    if (hasStandaloneNotifSettings) {
+      setActiveKey('notificationSettings')
+    } else {
+      setSettingsAlertTabSignal(n => n + 1)
+      setActiveKey('settings')
+    }
     setShowMyPage(false)
     setShowNotifList(false)
     setShowNoticeBoard(false)
@@ -504,6 +517,7 @@ export default function App() {
               user={user}
               {...(PageComponent === MapPage ? { showEventOverlay: mapEventOverlay, onNavigateCamera: () => setActiveKey('monitoring') } : {})}
               {...(PageComponent === Monitoring ? { focusCameraId, onFocusCameraHandled: () => setFocusCameraId(null) } : {})}
+              {...(PageComponent === SettingsPage ? { alertTabSignal: settingsAlertTabSignal } : {})}
             />
         }
       </main>

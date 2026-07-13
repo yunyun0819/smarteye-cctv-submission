@@ -126,6 +126,18 @@
           AND n_is_read = FALSE
     </select>
 
+    <!-- 관리자 전용 - 지정한 타입(adminOnly 타입, 예: NEW_QNA_INQUIRY)만 안읽음 집계 -->
+    <select id="countUnreadByTypes" resultType="int">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE u_id = #{userId}
+          AND n_is_read = FALSE
+          AND n_notification_type IN
+          <foreach item="type" collection="types" open="(" separator="," close=")">
+              #{type}
+          </foreach>
+    </select>
+
     <!-- 지도 "이벤트 위치 표시" 전용 - 안읽음 우선이 아닌 순수 최신순, 카메라가 연결된 것만
          (일반 목록 조회는 미확인 알림을 최상단에 올리는 정렬이라, 오래된 미확인 알림이 많으면
           방금 발생한 이벤트가 limit 안에 안 들어와 지도에 표시되지 않는 문제가 있었음)

@@ -68,5 +68,6 @@ export const adminApi = {
   addNotice:     (novo) => api.post('/admin/notice', novo).then(r => r.data),
   saveNotice:    (novo) => api.post('/admin/notice/save', novo).then(r => r.data),
   updateNotice:  (novo) => api.put('/admin/notice', novo).then(r => r.data),
+  toggleNoticeTop: (no_id, no_top) => api.patch(`/admin/notice/${no_id}/top`, null, { params: { no_top } }).then(r => r.data),
   deleteNotice:  (no_id) => api.delete(`/admin/notice/${no_id}`).then(r => r.data),
 }

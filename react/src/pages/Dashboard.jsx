@@ -4,7 +4,8 @@ import {
   Activity, TrendingUp, TrendingDown, Maximize2,
   Shield, Zap, WifiOff, RefreshCw,
 } from 'lucide-react'
-import { cameraApi, eventApi, analysisApi } from '../api'
+import { cameraApi, analysisApi } from '../api'
+import { eventApi } from '../api/eventApi'
 import DetectionOverlay from '../components/DetectionOverlay'
 import useMonitorStore from '../store/useMonitorStore'
 
@@ -13,6 +14,24 @@ const typeConfig = {
   vehicle: { label: '차량',     color: '#10b981', Icon: Car   },
   anomaly: { label: '이상행동', color: '#ef4444', Icon: AlertTriangle },
 }
+
+/** 이벤트 로그(EventLog.jsx)와 동일한 유형·심각도 표시 */
+const EVENT_TYPE_CONFIG = {
+  person:  { label: '사람', color: '#00d4ff', Icon: Users },
+  vehicle: { label: '차량', color: '#10b981', Icon: Car },
+  alert:   { label: '알림', color: '#ef4444', Icon: AlertTriangle },
+  shield:  { label: '보안', color: '#f59e0b', Icon: Shield },
+}
+const SEVERITY_CONFIG = {
+  normal:  { label: '정상', color: '#10b981', bg: 'rgba(16,185,129,0.1)',  border: 'rgba(16,185,129,0.25)' },
+  caution: { label: '주의', color: '#f59e0b', bg: 'rgba(245,158,11,0.1)', border: 'rgba(245,158,11,0.25)' },
+  warning: { label: '경고', color: '#f97316', bg: 'rgba(249,115,22,0.1)', border: 'rgba(249,115,22,0.25)' },
+  danger:  { label: '위험', color: '#ef4444', bg: 'rgba(239,68,68,0.1)',  border: 'rgba(239,68,68,0.25)' },
+  info:    { label: '정상', color: '#10b981', bg: 'rgba(16,185,129,0.1)',  border: 'rgba(16,185,129,0.25)' },
+}
+
+const FEED_PAGE_SIZE = 10
+const FEED_POLL_MS = 5000
 
 function ConfidenceBar({ value, color }) {
   return (
@@ -214,9 +233,8 @@ const LAYOUTS = [
 
 export default function Dashboard({ user }) {
   const [cameras, setCameras] = useState([])
-  const [events, setEvents] = useState([])
+  const [feedEvents, setFeedEvents] = useState([])
   const [detections, setDetections] = useState([])
-  const [newEvents, setNewEvents] = useState([])
   const [layoutIdx, setLayoutIdx] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -230,8 +248,19 @@ export default function Dashboard({ user }) {
 
   useEffect(() => {
     cameraApi.getAll().then(setCameras)
-    eventApi.getAll().then(setEvents)
     analysisApi.getDetections().then(setDetections)
+  }, [])
+
+  // 이벤트 로그와 동일 API(GET /api/events) — 5초마다 최신 목록 갱신
+  useEffect(() => {
+    const loadFeedEvents = () => {
+      eventApi.getList({}, 0, FEED_PAGE_SIZE)
+        .then(data => setFeedEvents(data?.events ?? []))
+        .catch(() => {})
+    }
+    loadFeedEvents()
+    const timer = setInterval(loadFeedEvents, FEED_POLL_MS)
+    return () => clearInterval(timer)
   }, [])
 
   // AI 검출 박스 폴링 (2초마다) — CCTV 타일 오버레이
@@ -289,19 +318,6 @@ export default function Dashboard({ user }) {
       .catch(() => {})
   }
 
-  useEffect(() => {
-    const types = [
-      { color: '#00d4ff', label: '움직임 감지',   camera: '로비 A' },
-      { color: '#10b981', label: '차량 진입',     camera: '정문 입구 01' },
-      { color: '#f59e0b', label: '순찰 구역 확인', camera: '서버룸' },
-    ]
-    const interval = setInterval(() => {
-      const t = types[Math.floor(Math.random() * types.length)]
-      setNewEvents(prev => [{ ...t, id: Date.now(), time: new Date().toLocaleTimeString('ko-KR', { hour12: false }) }, ...prev].slice(0, 3))
-    }, 4000)
-    return () => clearInterval(interval)
-  }, [])
-
   // 보안 레벨 기준 접근 가능 카메라 필터링
   const accessibleCameras = cameras
     .filter(c => !c.security_level || c.security_level <= maxLevel)
@@ -318,7 +334,6 @@ export default function Dashboard({ user }) {
   const displayCameras = orderedCameras.slice(0, layout.count)
   const rowCount = Math.max(Math.ceil(displayCameras.length / layout.cols), 1)
   const onlineCnt = accessibleCameras.filter(c => c.status === 'ONLINE').length
-  const feedList = [...newEvents, ...events].slice(0, 10)
   const recentDetections = detections.slice(0, 3)
 
   return (
@@ -374,23 +389,34 @@ export default function Dashboard({ user }) {
             <div className="live-indicator"><span className="live-dot sm" /> LIVE</div>
           </div>
           <div className="feed-list">
-            {feedList.map((ev, i) => (
-              <div key={ev.id ?? i} className="feed-item" style={{ animationDelay: `${i * 0.05}s` }}>
-                <div className="feed-icon" style={{ background: `${ev.color}15`, border: `1px solid ${ev.color}30` }}>
-                  {ev.type === 'vehicle' ? <Car size={12} color={ev.color} />
-                    : ev.type === 'alert'   ? <AlertTriangle size={12} color={ev.color} />
-                    : ev.type === 'shield'  ? <Shield size={12} color={ev.color} />
-                    : <Users size={12} color={ev.color} />}
-                </div>
-                <div className="feed-body">
-                  <div className="feed-label">{ev.label}</div>
-                  <div className="feed-meta">
-                    <Camera size={9} color="#94a3b8" /><span>{ev.camera}</span>
+            {feedEvents.map((ev, i) => {
+              const tc = EVENT_TYPE_CONFIG[ev.type] || EVENT_TYPE_CONFIG.alert
+              const sc = SEVERITY_CONFIG[ev.severity] || SEVERITY_CONFIG.normal
+              const color = ev.color || tc.color
+              const TypeIcon = tc.Icon
+              return (
+                <div key={ev.id ?? i} className="feed-item" style={{ animationDelay: `${i * 0.05}s`, opacity: ev.status === '처리완료' ? 0.55 : 1 }}>
+                  <div className="feed-icon" style={{ background: `${color}15`, border: `1px solid ${color}30` }}>
+                    <TypeIcon size={12} color={color} />
                   </div>
+                  <div className="feed-body">
+                    <div className="feed-label">{ev.label}</div>
+                    <div className="feed-meta">
+                      <Camera size={9} color="#94a3b8" /><span>{ev.camera || '—'}</span>
+                      <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: sc.bg, border: `1px solid ${sc.border}`, color: sc.color }}>
+                        {sc.label}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="feed-time">{ev.time}</span>
                 </div>
-                <span className="feed-time">{ev.time}</span>
+              )
+            })}
+            {feedEvents.length === 0 && (
+              <div style={{ padding: '24px 12px', textAlign: 'center', color: '#64748b', fontSize: 12 }}>
+                이벤트가 없습니다.
               </div>
-            ))}
+            )}
           </div>
         </aside>
       </div>

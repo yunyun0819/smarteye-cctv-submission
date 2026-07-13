@@ -14,6 +14,11 @@ python -m venv .venv
 .venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
 
+- `.env`의 `DB_HOST`는 팀 공유 DB(운영과 동일)라서, 여러 인스턴스(로컬 여러 명 + 배포 서버)가 같은 카메라 목록을 본다. 이를 위한 안전장치:
+  - `RECONCILER_ENABLED` 미설정 시 `ENV=development`면 카메라 러너 자체를 시작하지 않는다(기본 안전). 로컬에서 카메라 기능을 테스트하려면 `.env`에 `RECONCILER_ENABLED=true` 추가.
+  - 켜더라도 러너를 실제로 시작하기 전에 RTSP host:port로 짧은 TCP 연결을 시도해, 이 컴퓨터에서 물리적으로 접근 불가한 카메라(다른 팀원 네트워크의 카메라 등)는 자동으로 건너뛴다 — 테스트 계정을 여러 명이 공유(`u_id` 동일)해도 문제없이 동작한다. 타임아웃은 `RTSP_REACHABILITY_TIMEOUT_SEC`(기본 1.5초).
+  - 계정을 분리해서 쓰는 경우에만 `RECONCILE_USER_ID=<본인 로그인 계정>`으로 추가 필터링 가능.
+
 ## 구조
 
 ```

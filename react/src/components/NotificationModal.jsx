@@ -114,8 +114,10 @@ const TYPE_ICON = {
  * @param {boolean}  showSettingsButton - 알림 설정(톱니바퀴) 버튼 노출 여부 - 관리자 알림 피드는 토글 설정이
  *                                        연결되어 있지 않으므로 숨김 (기본 true)
  * @param {function}  onNavigateList     - 전달 시 설정 버튼 자리에 "전체 알림 보기" 버튼을 대신 표시 (관리자 전용 전체 목록 페이지 이동용)
+ * @param {boolean}  showDetail         - 카드 클릭 시 상세 모달 오픈 여부 - 관리자 알림 피드는 계정 관리 이벤트라
+ *                                        상세보기가 불필요해 숨김 (기본 true)
  */
-export default function NotificationModal({ isOpen, anchorRect, onClose, onNavigateCamera, onUnreadCountChange, liveNotifs = [], onNavigateSettings, showCategories = true, showSettingsButton = true, onNavigateList }) {
+export default function NotificationModal({ isOpen, anchorRect, onClose, onNavigateCamera, onUnreadCountChange, liveNotifs = [], onNavigateSettings, showCategories = true, showSettingsButton = true, onNavigateList, showDetail = true }) {
   // 전체 알림 목록 (카테고리 필터 전 원본)
   const [notifications, setNotifications] = useState([])
   // 현재 선택된 카테고리 탭
@@ -241,7 +243,9 @@ export default function NotificationModal({ isOpen, anchorRect, onClose, onNavig
         }
       }
     }
-    setSelectedNotif({ ...notif, isRead: true })
+    if (showDetail) {
+      setSelectedNotif({ ...notif, isRead: true })
+    }
   }
 
   // ── 모두읽음: read-all API 호출 → 전체 카드 opacity 낮춤 ──
@@ -384,14 +388,16 @@ export default function NotificationModal({ isOpen, anchorRect, onClose, onNavig
         </div>,
         document.body
       )}
-      <NotificationDetailModal
-        notif={selectedNotif}
-        onClose={() => setSelectedNotif(null)}
-        onNavigateCamera={(cameraId) => {
-          onNavigateCamera?.(cameraId)
-          onClose()
-        }}
-      />
+      {showDetail && (
+        <NotificationDetailModal
+          notif={selectedNotif}
+          onClose={() => setSelectedNotif(null)}
+          onNavigateCamera={(cameraId) => {
+            onNavigateCamera?.(cameraId)
+            onClose()
+          }}
+        />
+      )}
     </>
   )
 }

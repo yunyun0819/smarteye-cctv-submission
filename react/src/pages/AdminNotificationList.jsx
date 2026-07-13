@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, BellOff, Search, ArrowLeft } from 'lucide-react'
 import { api } from '../api/Http'
 import { NotifCard } from '../components/NotificationModal'
-import NotificationDetailModal from '../components/NotificationDetailModal'
 
 const PAGE_SIZE = 20
 
@@ -23,7 +22,6 @@ export default function AdminNotificationList({ onBack }) {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
-  const [selectedNotif, setSelectedNotif] = useState(null)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [dateRange, setDateRange] = useState('all')
@@ -81,14 +79,13 @@ export default function AdminNotificationList({ onBack }) {
 
   useEffect(() => { fetchPage(page) }, [page, fetchPage])
 
-  // 카드 클릭 - 상세 모달 오픈. 관리자 피드에는 합성 항목(음수 id, 계정 관리 이벤트)과
+  // 카드 클릭 - 읽음 처리만 수행 (상세보기 없음). 관리자 피드에는 합성 항목(음수 id, 계정 관리 이벤트)과
   // 실제 저장 알림(양수 id, 신규 1:1 문의 등)이 섞여 있고, 읽음 처리는 실제 알림만 의미가 있다
   const handleCardClick = async (notif) => {
     if (notif.id > 0 && !notif.isRead) {
       setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, isRead: true } : n))
       try { await api.patch(`/api/notifications/${notif.id}/read`) } catch (err) { console.error('읽음 처리 실패:', err) }
     }
-    setSelectedNotif({ ...notif, isRead: true })
   }
 
   const handleDelete = async (e, id) => {
@@ -275,11 +272,6 @@ export default function AdminNotificationList({ onBack }) {
           </button>
         </div>
       )}
-
-      <NotificationDetailModal
-        notif={selectedNotif}
-        onClose={() => setSelectedNotif(null)}
-      />
     </div>
   )
 }

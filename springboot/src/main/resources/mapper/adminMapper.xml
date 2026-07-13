@@ -441,6 +441,13 @@
         WHERE no_id = #{vo.no_id}
     </update>
 
+    <!-- 상단 고정 전용: no_top만 변경, no_editreg/no_upreg 등 다른 필드는 건드리지 않음 (목록의 '*수정됨' 표시와 분리하기 위함) -->
+    <update id="toggleNoticeTop">
+        UPDATE notice
+        SET no_top = #{no_top}
+        WHERE no_id = #{no_id}
+    </update>
+
     <delete id="deleteNotice" parameterType="int">
         DELETE FROM notice WHERE no_id = #{no_id}
     </delete>

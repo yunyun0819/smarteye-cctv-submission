@@ -7,6 +7,7 @@ import com.study.smarteyecctvintellij.notification.mapper.QnaMapper;
 import com.study.smarteyecctvintellij.notification.vo.NotificationDto;
 import com.study.smarteyecctvintellij.notification.vo.NotificationVO;
 import com.study.smarteyecctvintellij.notification.vo.QnaInquiryVO;
+import com.study.smarteyecctvintellij.notification.vo.UserProfileVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,17 +30,17 @@ public class QnaService {
     private final SseNotificationService sseNotificationService;
 
     public QnaInquiryVO createInquiry(Long userId, String title, String category, String inquiry) {
-        String email = notificationMapper.selectUserProfile(userId).getEmail();
+        UserProfileVO requester = notificationMapper.selectUserProfile(userId);
 
         QnaInquiryVO vo = new QnaInquiryVO();
-        vo.setUserEmail(email);
+        vo.setUserEmail(requester.getEmail());
         vo.setTitle(title);
         vo.setCategory(category);
         vo.setInquiry(inquiry);
         qnaMapper.insertInquiry(vo);
         QnaInquiryVO saved = qnaMapper.selectById(vo.getQaId());
 
-        notifyAdminsOfNewInquiry(email, saved);
+        notifyAdminsOfNewInquiry(requester, saved);
 
         return saved;
     }
@@ -48,18 +49,24 @@ public class QnaService {
      * 신규 1:1 문의 등록을 관리자에게 알림 - DB 저장 + SSE 실시간 푸시
      * NEW_QNA_INQUIRY 설정을 끈 관리자는 제외 (설정 row 없으면 기본 ON, NotificationSettingService와 동일 규칙)
      */
-    private void notifyAdminsOfNewInquiry(String requesterEmail, QnaInquiryVO inquiry) {
+    private void notifyAdminsOfNewInquiry(UserProfileVO requester, QnaInquiryVO inquiry) {
         List<Long> adminUserIds = notificationSettingMapper.selectEnabledAdminUserIdsByType(NotificationType.NEW_QNA_INQUIRY.name());
         if (adminUserIds.isEmpty()) {
             return;
         }
+
+        // 이메일 대신 이름(+회사) 표기 - "개인" 계정은 회사명이 의미 없는 placeholder라 생략
+        String company = requester.getCompany();
+        String requesterLabel = (company != null && !company.isBlank() && !company.equals("개인"))
+                ? String.format("%s · %s", requester.getNickname(), company)
+                : requester.getNickname();
 
         for (Long adminUserId : adminUserIds) {
             NotificationVO notification = new NotificationVO();
             notification.setUserId(adminUserId);
             notification.setNotificationType(NotificationType.NEW_QNA_INQUIRY.name());
             notification.setTitle("새로운 1:1 문의가 등록되었습니다");
-            notification.setMessage(String.format("[%s] %s (%s)", inquiry.getCategory(), inquiry.getTitle(), requesterEmail));
+            notification.setMessage(String.format("[%s] %s (%s)", inquiry.getCategory(), inquiry.getTitle(), requesterLabel));
             notification.setRead(false);
             notification.setCreatedAt(LocalDateTime.now());
 

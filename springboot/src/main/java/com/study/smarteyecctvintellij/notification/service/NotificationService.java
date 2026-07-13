@@ -1,5 +1,6 @@
 package com.study.smarteyecctvintellij.notification.service;
 
+import com.study.smarteyecctvintellij.notification.constant.NotificationType;
 import com.study.smarteyecctvintellij.notification.mapper.NotificationMapper;
 import com.study.smarteyecctvintellij.notification.mapper.NotificationSettingMapper;
 import com.study.smarteyecctvintellij.notification.vo.*;
@@ -9,8 +10,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static java.time.LocalDateTime.now;
@@ -107,6 +110,14 @@ public class NotificationService {
     // 관리자 알림 피드 한 번에 가져올 최대 건수 (드롭다운/전체목록 모두 이 안에서 자체 페이징)
     private static final int ADMIN_FEED_MAX = 300;
 
+    // 관리자 본인 앞 실제 알림 중 피드에 병합할 타입 (NotificationType.adminOnly=true, 예: 신규 1:1 문의) -
+    // 이 필터가 없으면 그 계정이 카메라 소유자로도 등록돼 있을 경우 낙상/침입 등 일반 감지 알림까지
+    // 관리자 피드에 섞여 보인다 (관리자 피드는 계정 관리 이벤트 + 문의만 노출하도록 의도됨)
+    private static final Set<String> ADMIN_ONLY_NOTIFICATION_TYPES = Arrays.stream(NotificationType.values())
+            .filter(NotificationType::isAdminOnly)
+            .map(Enum::name)
+            .collect(Collectors.toSet());
+
     // 알림 목록 조회 (DTO 변환) - 관리자는 일반 CCTV 알림 대신 계정 관리 알림 피드를 받음
     public List<NotificationDto> getNotifications(Long userId) {
         if (isAdmin(userId)) {
@@ -163,9 +174,13 @@ public class NotificationService {
         return notificationMapper.countAllByUserIdFiltered(userId, search, dateFrom, dateTo, category);
     }
 
-    // 안읽은 알림 개수 - 관리자도 본인 앞으로 저장된 실제 알림(신규 1:1 문의 등)의 안읽음은 세어준다
-    // (합성 피드 항목은 DB에 없으므로 집계에 포함되지 않음)
+    // 안읽은 알림 개수 - 관리자는 본인 앞으로 저장된 알림 중 관리자 전용 타입(신규 1:1 문의 등)만 세어준다
+    // (합성 피드 항목은 DB에 없으므로 집계에 포함 안 됨, 일반 감지 알림은 getAdminNotifications와
+    // 동일하게 배지에서도 제외해야 관리자 피드 내용과 배지 수가 어긋나지 않는다)
     public int getUnreadCount(Long userId) {
+        if (isAdmin(userId)) {
+            return notificationMapper.countUnreadByTypes(userId, List.copyOf(ADMIN_ONLY_NOTIFICATION_TYPES));
+        }
         return notificationMapper.countUnread(userId);
     }
 
@@ -235,8 +250,11 @@ public class NotificationService {
         List<NotificationDto> merged = new java.util.ArrayList<>();
 
         // 본인 앞 실제 알림 (양수 id - 읽음/삭제 API가 일반 알림과 동일하게 동작)
+        // 관리자 전용 타입(신규 1:1 문의 등)만 병합 - 그 외 타입은 이 계정이 카메라 소유자여도
+        // (예: 감지 알림 테스트로 우연히 쌓인 경우) 관리자 피드에 노출하지 않는다
         notificationMapper.selectNotificationsByUserIdPaged(userId, ADMIN_FEED_MAX, 0)
                 .stream()
+                .filter(vo -> ADMIN_ONLY_NOTIFICATION_TYPES.contains(vo.getNotificationType()))
                 .map(NotificationDto::from)
                 .forEach(merged::add);
 

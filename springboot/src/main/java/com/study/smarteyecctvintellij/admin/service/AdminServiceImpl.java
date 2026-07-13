@@ -501,6 +501,17 @@ public class AdminServiceImpl implements AdminService {
         return result;
     }
 
+    // 상단 고정 전용: no_top만 변경 — updateNotice/saveNotice를 타면 no_editreg가 갱신되어 목록에 '*수정됨'이 잘못 표시되므로 분리
+    @Override
+    public int toggleNoticeTop(int no_id, boolean no_top) {
+        String title = adminMapper.getNoticeTitle(no_id);
+        int result = adminMapper.toggleNoticeTop(no_id, no_top);
+        if (result > 0) {
+            logAudit("UPDATE", title != null ? title : ("공지 #" + no_id), null, no_top ? "공지 상단 고정" : "공지 상단 고정 해제");
+        }
+        return result;
+    }
+
     @Override
     public int deleteNotice(int no_id) {
         String title = adminMapper.getNoticeTitle(no_id);

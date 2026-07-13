@@ -43,8 +43,15 @@ async def lifespan(app: FastAPI):
     qna_retriever.load_knowledge(settings.KNOWLEDGE_DIR)
     await asyncio.to_thread(qna_llm.load_model, settings.MODELS_DIR)
 
-    manager = ReconciliationManager(settings.RECONCILE_INTERVAL_SEC)
-    reconcile_task = asyncio.create_task(manager.run_forever())
+    manager = ReconciliationManager(settings.RECONCILE_INTERVAL_SEC) if settings.reconciler_enabled else None
+    reconcile_task = asyncio.create_task(manager.run_forever()) if manager else None
+    if manager is None:
+        logging.getLogger(__name__).warning(
+            "리컨사일러 비활성화 상태(ENV=%s, RECONCILER_ENABLED=%s) — 카메라 러너(ffmpeg 캡처)를 "
+            "이 인스턴스에서 시작하지 않습니다. 카메라 기능을 테스트하려면 .env에 "
+            "RECONCILER_ENABLED=true 를 추가하세요.",
+            settings.ENV, settings.RECONCILER_ENABLED,
+        )
 
     enrollment_stop = asyncio.Event()
     enrollment_task = asyncio.create_task(face_enrollment.run_forever(enrollment_stop))
@@ -53,9 +60,12 @@ async def lifespan(app: FastAPI):
 
     enrollment_stop.set()
     enrollment_task.cancel()
-    await manager.stop()
-    reconcile_task.cancel()
-    for task in (reconcile_task, enrollment_task):
+    tasks = [enrollment_task]
+    if manager is not None:
+        await manager.stop()
+        reconcile_task.cancel()
+        tasks.append(reconcile_task)
+    for task in tasks:
         with suppress(asyncio.CancelledError):
             await task
 

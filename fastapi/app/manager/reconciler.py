@@ -15,6 +15,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
+from urllib.parse import urlparse
 
 from app.core.config import settings
 from app.core.db import engine
@@ -115,7 +116,7 @@ def has_active_perimeter(ai_list: list[CameraAiRow]) -> bool:
 
 
 def compute_desired_runners(conn) -> list[DesiredRunner]:
-    cameras = camera_repo.select_all_online_cameras(conn)
+    cameras = camera_repo.select_all_online_cameras(conn, user_id=settings.RECONCILE_USER_ID or None)
     desired: list[DesiredRunner] = []
     for cam in cameras:
         ai_list = camera_repo.select_camera_ai_by_camera_id(conn, cam.c_id)
@@ -135,6 +136,24 @@ def compute_desired_runners(conn) -> list[DesiredRunner]:
         if has_active_perimeter(ai_list):
             desired.append(DesiredRunner(cam.c_id, RunnerKind.PERIMETER, cam.rtsp, tuple(ai_list), fp))
     return desired
+
+
+async def _rtsp_reachable(rtsp: str, timeout: float) -> bool:
+    """RTSP를 열어보지 않고 host:port TCP 연결만 짧게 시도해 이 인스턴스에서
+    물리적으로 접근 가능한 카메라인지 저비용으로 판별한다 (계정 공유로 u_id 기반
+    구분이 불가능한 상황의 대안)."""
+    host = urlparse(rtsp).hostname
+    port = urlparse(rtsp).port or 554
+    if not host:
+        return False
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+    except Exception:
+        return False
+    writer.close()
+    with suppress(Exception):
+        await writer.wait_closed()
+    return True
 
 
 class ReconciliationManager:
@@ -157,12 +176,30 @@ class ReconciliationManager:
                 return compute_desired_runners(conn)
 
         desired = await asyncio.to_thread(_load)
+
+        unique_cams = {d.camera_id: d.rtsp for d in desired}
+        reachability = await asyncio.gather(
+            *(_rtsp_reachable(rtsp, settings.RTSP_REACHABILITY_TIMEOUT_SEC) for rtsp in unique_cams.values())
+        )
+        reachable_ids = {cid for cid, ok in zip(unique_cams.keys(), reachability) if ok}
+        unreachable_ids = set(unique_cams) - reachable_ids
+        if unreachable_ids:
+            log.warning("[Reconciler] 이 인스턴스에서 접근 불가한 카메라 제외 (ERROR 처리): %s", sorted(unreachable_ids))
+        await asyncio.to_thread(self._sync_camera_status, reachable_ids, unreachable_ids)
+        desired = [d for d in desired if d.camera_id in reachable_ids]
+
         desired_map = {(d.camera_id, d.kind): d for d in desired}
 
         for key, (task, stop_event, fp) in list(self._active.items()):
             d = desired_map.get(key)
             if d is None or d.fingerprint != fp:
-                log.info("[Reconciler] 러너 중지: camera=%s kind=%s (설정변경/비활성화)", key[0], key[1].value)
+                if key[0] in unreachable_ids:
+                    reason = "카메라 접근 불가"
+                elif d is None:
+                    reason = "설정변경/비활성화"
+                else:
+                    reason = "설정변경"
+                log.info("[Reconciler] 러너 중지: camera=%s kind=%s (%s)", key[0], key[1].value, reason)
                 stop_event.set()
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -176,6 +213,20 @@ class ReconciliationManager:
                 entrypoint = RUNNER_ENTRYPOINT[d.kind]
                 task = asyncio.create_task(entrypoint(d.camera_id, d.rtsp, list(d.ai_settings), stop_event))
                 self._active[key] = (task, stop_event, d.fingerprint)
+
+    @staticmethod
+    def _sync_camera_status(reachable_ids: set[int], unreachable_ids: set[int]) -> None:
+        """이 인스턴스가 실제로 확인한 도달 가능/불가 결과만 반영한다. 로컬 개발
+        인스턴스 다수 + 배포 서버가 같은 DB를 같이 보고 있어, 매 사이클 도달 가능한
+        카메라는 ONLINE으로 재확인(re-assert)해 다른 인스턴스가 남긴 ERROR를 자연
+        복구시킨다. 모든 인스턴스가 도달 불가능할 때만 ERROR가 유지된다."""
+        if not reachable_ids and not unreachable_ids:
+            return
+        with engine.begin() as conn:
+            for cid in reachable_ids:
+                camera_repo.update_camera_status(conn, cid, "ONLINE")
+            for cid in unreachable_ids:
+                camera_repo.update_camera_status(conn, cid, "ERROR")
 
     async def stop(self) -> None:
         self._stopping = True

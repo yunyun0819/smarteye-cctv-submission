@@ -136,7 +136,7 @@ async def run_perimeter(
             consecutive_failures += 1
             if consecutive_failures >= ERROR_THRESHOLD:
                 await mark_camera_error(camera_id, "Perimeter")
-                return
+                consecutive_failures = 0  # ERROR 강제 종료 대신 계속 재시도(자가복구)
             await asyncio.sleep(POLL_INTERVAL_SEC)
             continue
 

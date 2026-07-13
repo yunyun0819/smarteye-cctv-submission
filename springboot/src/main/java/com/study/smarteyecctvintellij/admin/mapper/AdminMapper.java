@@ -82,5 +82,6 @@ public interface AdminMapper {
     int addNotice(@Param("vo") NoticeVO novo, @Param("now") LocalDateTime now);
     int saveNotice(NoticeVO novo);
     int updateNotice(@Param("vo") NoticeVO novo, @Param("now") LocalDateTime now);
+    int toggleNoticeTop(@Param("no_id") int no_id, @Param("no_top") boolean no_top);
     int deleteNotice(int no_id);
 }
